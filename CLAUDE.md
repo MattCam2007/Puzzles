@@ -151,9 +151,9 @@ Skip this step for dark themes. For a light theme (like Sakura), some game-speci
 colours need overrides:
 
 - `css/sudoku.css`: override `--given` and `--pencil` so text is readable on light bg
-- `css/kakuro.css`: override `--block`, `--clue`, `--white`, `--white-ink`
+- `css/kakuro.css`: nothing to do — its board palette is mixed from the theme tokens
 
-See `html[data-theme="sakura"]` blocks in those files as reference.
+See the `html[data-theme="sakura"]` block in `css/sudoku.css` as reference.
 
 **Step 7 — Test**
 

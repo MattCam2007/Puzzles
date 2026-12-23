@@ -318,9 +318,9 @@ function firstWhite() {
 function sizeBoard() {
   const wrap = document.querySelector('.board-wrap');
   const avail = wrap.clientWidth;
-  const chrome = (G.C - 1) * 2 + 4 + 4;
-  const cell = Math.floor((avail - chrome) / G.C);
-  const clamped = Math.max(28, Math.min(70, cell));
+  // gap is 6% of a cell (see --gap), with one on each outer edge too
+  const cell = Math.floor(avail / (G.C + (G.C + 1) * .06));
+  const clamped = Math.max(20, Math.min(70, cell));
   document.documentElement.style.setProperty('--cell', clamped + 'px');
   boardEl.style.gridTemplateColumns = 'repeat(' + G.C + ', 1fr)';
   boardEl.style.gridTemplateRows = 'repeat(' + G.R + ', 1fr)';
@@ -331,9 +331,16 @@ window.addEventListener('resize', () => { if (G) sizeBoard(); });
 function render() {
   boardEl.innerHTML = '';
   let runSet = new Set(), pencilHlSet = new Set();
+  let runClueAcross = null, runClueDown = null;   // clue cells of the selected runs
   if (sel && (settings.runs || settings.highlightPencil)) {
     const { H, V } = K.segments(G.board, G.R, G.C);
     const selVal = entries[sel.r][sel.c];
+    if (settings.runs) {
+      const hasSel = s => s.some(([r, c]) => r === sel.r && c === sel.c);
+      const [hr, hc] = H.find(hasSel)[0], [vr, vc] = V.find(hasSel)[0];
+      runClueAcross = hr + ',' + (hc - 1);
+      runClueDown = (vr - 1) + ',' + vc;
+    }
     for (const s of [...H, ...V]) {
       if (s.some(([r, c]) => r === sel.r && c === sel.c)) {
         for (const [r, c] of s) {
@@ -356,6 +363,10 @@ function render() {
           if (q.down) { const e = document.createElement('span'); e.className = 'down'; e.textContent = q.down; d.appendChild(e); }
           if (q.right) { const e = document.createElement('span'); e.className = 'right'; e.textContent = q.right; d.appendChild(e); }
           d.classList.add('tappable');
+          d.classList.toggle('has-across', !!q.right);
+          d.classList.toggle('has-down', !!q.down);
+          d.classList.toggle('run-across', runClueAcross === r + ',' + c);
+          d.classList.toggle('run-down', runClueDown === r + ',' + c);
           d.addEventListener('click', ev => {
             let dir;
             if (q.right && !q.down) dir = 'right';
