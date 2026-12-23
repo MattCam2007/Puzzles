@@ -5,22 +5,33 @@
    ============================================================ */
 
 :root {
-  /* kakuro cell colours.
-     The fillable ("letter goes here") cell gets its own light token, well
-     above block/clue, so it is unmistakable from the dead/clue cells
-     ("letter doesn't go here"). Each theme overrides this trio at the
-     bottom of the file. */
-  --block:     #121219;
-  --clue:      #1d1d29;
-  --clue-line: var(--surface3);
-  --white:     #34344e;
-  --white-ink: var(--text);
-  --across:    var(--accent2);
-  --down:      var(--cyan);
-  --coral:     var(--error);
-  --run-glow:      rgba(var(--accent-rgb), .16);
-  --pencil-hl-glow: rgba(var(--accent-rgb), .26);
+  /* ── Board palette ──
+     Everything is mixed from the active theme's own tokens, so built-in,
+     custom, dark and light themes all work with no per-theme overrides.
+     Three quiet layers, no drawn lines:
+       ground  a shade darker than the page; shows through as the gaps
+       wedge   clue halves, tinted toward the text colour
+       tile    fillable cells, lifted toward white (always the lightest) */
+  --lift:   20%;   /* tile strength  */
+  --shade:  18%;   /* ground strength */
+  --tint:   6%;    /* wedge strength */
+  --ground: color-mix(in srgb, color-mix(in srgb, var(--accent) 35%, #000) var(--shade), var(--bg));
+  --wedge:  color-mix(in srgb, var(--text) var(--tint), var(--ground));
+  --tile:   color-mix(in srgb, color-mix(in srgb, var(--accent) 28%, #fff) var(--lift), var(--bg));
+
+  /* states tint the tile and never replace it, so --text stays readable */
+  --tile-run:  color-mix(in srgb, var(--accent) 24%, var(--tile));
+  --tile-note: color-mix(in srgb, var(--accent2) 42%, var(--tile));
+  --tile-sel:  color-mix(in srgb, var(--accent) 46%, var(--tile));
+  --tile-err:  color-mix(in srgb, var(--error) 26%, var(--tile));
+  --tile-hint: color-mix(in srgb, var(--cyan) 26%, var(--tile));
+  --wedge-run: color-mix(in srgb, var(--accent) 38%, var(--ground));
+
+  --clue-ink:  color-mix(in srgb, var(--text) 82%, var(--ground));
+  --note-ink:  color-mix(in srgb, var(--text) 78%, var(--tile));
+
   --cell:      46px;   /* overridden by JS per grid size */
+  --gap:       clamp(2px, calc(var(--cell) * .06), 4px);
 }
 
 body {
@@ -110,85 +121,76 @@ body {
   width: 100%; height: 100%;
   display: grid;
   /* grid-template-columns / rows set by JS */
-  gap: 2px;
-  background: var(--surface3);
-  background: color-mix(in srgb, var(--surface3) var(--board-alpha), transparent);
-  border: 2px solid var(--surface3);
-  border-radius: var(--radius); overflow: hidden;
-  box-shadow: 0 18px 50px -12px rgba(0,0,0,.7);
+  gap: var(--gap); padding: var(--gap);
+  background: color-mix(in srgb, var(--ground) var(--board-alpha), transparent);
+  border-radius: var(--radius);
 }
 
-/* ── CELL BASE ── */
+/* ── CELL BASE ── (.cell.block has no style: dead cells are just ground) */
 .cell {
   display: flex; align-items: center; justify-content: center;
-  position: relative; user-select: none;
+  position: relative; user-select: none; min-width: 0; min-height: 0;
+  border-radius: calc(var(--cell) * .13);
 }
 
-/* ── BLOCK cells (dead / black) ── */
-.cell.block {
-  background: var(--block);
-  background: color-mix(in srgb, var(--block) var(--board-alpha), transparent);
-}
-
-/* ── CLUE cells ── */
+/* ── CLUE cells ──
+   Each sum sits on its own triangle, pointing at the run it totals. A half
+   with no sum stays empty; a gap (not a line) separates two sums. */
 .cell.clue {
-  background-color: var(--clue);
-  background-color: color-mix(in srgb, var(--clue) var(--board-alpha), transparent);
-  background-image: linear-gradient(
+  --across-fill: transparent;
+  --down-fill: transparent;
+  background: linear-gradient(
     to top right,
-    transparent calc(50% - .8px),
-    var(--clue-line) calc(50% - .8px),
-    var(--clue-line) calc(50% + .8px),
-    transparent calc(50% + .8px)
+    var(--down-fill) calc(50% - var(--gap) / 2),
+    transparent calc(50% - var(--gap) / 2 + .5px),
+    transparent calc(50% + var(--gap) / 2 - .5px),
+    var(--across-fill) calc(50% + var(--gap) / 2)
   );
 }
-.cell.clue .down {
-  position: absolute; left: 3px; bottom: 1px;
-  font-size: calc(var(--cell) * .30); color: var(--down);
-  font-weight: 600; line-height: 1;
-}
+.cell.clue.has-across { --across-fill: color-mix(in srgb, var(--wedge) var(--board-alpha), transparent); }
+.cell.clue.has-down   { --down-fill:   color-mix(in srgb, var(--wedge) var(--board-alpha), transparent); }
+.cell.clue.run-across { --across-fill: var(--wedge-run); }
+.cell.clue.run-down   { --down-fill:   var(--wedge-run); }
+.cell.clue .down,
 .cell.clue .right {
-  position: absolute; right: 3px; top: 1px;
-  font-size: calc(var(--cell) * .30); color: var(--across);
-  font-weight: 600; line-height: 1;
+  position: absolute; line-height: 1;
+  font-size: calc(var(--cell) * .32); font-weight: 700; letter-spacing: -.02em;
+  color: var(--clue-ink); font-variant-numeric: tabular-nums;
 }
+.cell.clue .down  { left: 8%;  bottom: 7%; }
+.cell.clue .right { right: 8%; top: 7%; }
+.cell.clue.run-across .right,
+.cell.clue.run-down .down { color: var(--text); }
 .cell.clue.tappable { cursor: pointer; }
-.cell.clue.tappable:hover { filter: brightness(1.18); }
 
 /* ── WHITE (fillable) cells ── */
 .cell.white {
-  background: var(--white);
-  background: color-mix(in srgb, var(--white) var(--board-alpha), transparent);
-  color: var(--white-ink); cursor: pointer;
+  --fill: var(--tile);
+  background: color-mix(in srgb, var(--fill) var(--board-alpha), transparent);
+  color: var(--text); cursor: pointer;
 }
 .cell.white .big {
-  font-size: calc(var(--cell) * .52); font-weight: 700; line-height: 1;
+  font-size: calc(var(--cell) * .56); font-weight: 700; line-height: 1;
   font-family: 'Space Grotesk', sans-serif;
 }
-.cell.white.err .big { color: var(--coral); }
-.cell.white.err { background: #ffe3ec; }
-.cell.white.run { background: #fff; }
-.cell.white.run::after {
-  content: ""; position: absolute; inset: 0; background: var(--run-glow);
-}
-.cell.white.pencil-hl::after {
-  content: ""; position: absolute; inset: 0; background: var(--pencil-hl-glow);
-}
-.cell.white.sel { box-shadow: inset 0 0 0 3px var(--accent); z-index: 3; }
-.cell.white.sel::after {
-  content: ""; position: absolute; inset: 0; background: rgba(var(--accent-rgb), .14);
-}
-.cell.white.hinted { background: #e7f7fb; }
-.cell.white.hinted .big { color: var(--cyan); }
+/* later rules win: run < pencil match < hint < error < selected */
+.cell.white.run       { --fill: var(--tile-run); }
+.cell.white.pencil-hl { --fill: var(--tile-note); }
+.cell.white.hinted    { --fill: var(--tile-hint); }
+.cell.white.err       { --fill: var(--tile-err); }
+.cell.white.hinted .big { color: color-mix(in srgb, var(--cyan) 35%, var(--text)); }
+.cell.white.err .big    { color: color-mix(in srgb, var(--error) 35%, var(--text)); }
+.cell.white.sel       { box-shadow: 0 0 0 var(--gap) var(--accent); z-index: 3; }
+.cell.white.sel:not(.err, .hinted) { --fill: var(--tile-sel); }
 
 /* pencil notes grid */
 .cell.white .notes {
-  position: absolute; inset: 2px;
+  position: absolute; inset: 5%;
   display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr);
   pointer-events: none;
 }
 .cell.white .notes span {
-  font-size: calc(var(--cell) * .215); color: var(--accent);
+  font-size: calc(var(--cell) * .26); color: var(--note-ink);
   display: flex; align-items: center; justify-content: center; line-height: 1;
   font-family: 'Space Grotesk', sans-serif; font-weight: 600;
 }
@@ -200,16 +202,21 @@ body {
   100% { transform: scale(1);  opacity: 1; }
 }
 
-/* ── NUMPAD ── */
-.numpad {
+/* ── KEYPAD ──
+   One 6-across grid, matching Sudoku: 1–6, then 7–9, notes (double width)
+   and erase. .numpad and .action-row dissolve into it. */
+.keypad {
   width: 100%; max-width: 420px;
-  display: grid; grid-template-columns: repeat(9,1fr);
-  gap: 5px; margin-top: 10px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px; margin-top: 12px;
 }
+.numpad, .action-row { display: contents; }
+
+/* ── NUMBER BUTTONS ── */
 .num-btn {
   background: var(--surface); border: 1.5px solid var(--surface3);
   color: var(--text); font-family: 'Space Grotesk', sans-serif;
-  font-size: clamp(0.95rem, 3.8vw, 1.3rem); font-weight: 700;
+  font-size: clamp(1.3rem, 6.4vw, 1.75rem); font-weight: 700;
   aspect-ratio: 1; border-radius: var(--radius-sm); cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   transition: all 0.12s;
@@ -217,19 +224,16 @@ body {
 .num-btn:active { transform: scale(0.88); background: var(--surface3); }
 .num-btn.dim { opacity: 0.38; color: var(--text-muted); pointer-events: none; }
 
-/* ── ACTION ROW ── */
-.action-row {
-  width: 100%; max-width: 420px;
-  display: grid; grid-template-columns: 1fr 1fr;
-  gap: 8px; margin-top: 8px;
-}
+/* ── ACTION BUTTONS ── */
 .action-btn {
   background: var(--surface); border: 1.5px solid var(--surface3);
   color: var(--text-dim); font-family: 'Space Grotesk', sans-serif;
-  font-size: 0.82rem; font-weight: 600; padding: 10px;
+  font-size: clamp(0.6rem, 2.9vw, 0.78rem); font-weight: 600; line-height: 1.4;
+  padding: 2px; word-spacing: 100vw; /* break at the space: icon above label */
   border-radius: var(--radius-sm); cursor: pointer; text-align: center;
   transition: all 0.12s;
 }
+#notesBtn { grid-column: span 2; font-size: 0.85rem; word-spacing: normal; }
 .action-btn:active { background: var(--surface3); }
 .action-btn.danger { color: var(--error); }
 .action-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
@@ -311,8 +315,9 @@ body {
 
 /* ── TOAST ── */
 .toast {
-  position: fixed; left: 50%; bottom: 26px;
-  transform: translateX(-50%) translateY(20px);
+  /* top of the screen, so it never covers the keypad */
+  position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%) translateY(-20px);
   background: var(--surface2); border: 1px solid var(--surface3);
   color: var(--text); font-size: 13px; padding: 11px 18px;
   border-radius: 11px; box-shadow: 0 10px 30px -6px rgba(0,0,0,.6);
@@ -324,47 +329,22 @@ body {
 .toast.cyan { border-color: var(--cyan); }
 .toast.coral { border-color: var(--error); }
 
-@media (max-width:380px) { :root { --cell: 38px; } }
 @media (prefers-reduced-motion:reduce) { * { animation: none!important; transition: none!important; } }
 button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 .cell.white:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
 
-/* per-theme kakuro cell trio — fillable always reads clearly lighter
-   than block & clue (or brightest, on the light theme). */
-html[data-theme="midnight"] {
-  --block: #0c1320;
-  --clue:  #172339;
-  --white: #2b3c5e;
-}
-html[data-theme="sakura"] {
-  --block: #e6cdd5;
-  --clue:  #f1dde3;
-  --white: #ffffff;
-}
-html[data-theme="terminal"] {
-  --block: #060d06;
-  --clue:  #0f1e0f;
-  --white: #1b361b;
-}
-
 /* ── Outdoor / high-contrast mode ──
-   Toggled globally via data-contrast="high" on <html> (see theme.js). Borders
-   every cell so fillable whites separate cleanly from dead block/clue squares,
-   and turns the selected cell's ring into an unmistakable bright band. */
-html[data-contrast="high"] .cell.white {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+   Toggled globally via data-contrast="high" on <html> (see theme.js). Pushes
+   the three board layers further apart and strengthens the active states. */
+html[data-contrast="high"] {
+  --lift: 30%;
+  --shade: 32%;
+  --tint: 18%;
+  --tile-run: color-mix(in srgb, var(--accent) 36%, var(--tile));
+  --clue-ink: var(--text);
+  --note-ink: var(--text);
 }
-html[data-contrast="high"] .cell.white .big { font-weight: 800; }
-html[data-contrast="high"] .cell.block,
-html[data-contrast="high"] .cell.clue {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
-}
-html[data-contrast="high"] .cell.white.run::after {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-}
+html[data-contrast="high"] .cell.white .big { font-weight: 800; color: var(--text); }
 html[data-contrast="high"] .cell.white.sel {
-  box-shadow: inset 0 0 0 4px var(--accent), inset 0 0 0 6px var(--accent2);
-}
-html[data-contrast="high"] .cell.white.sel::after {
-  background: rgba(var(--accent-rgb), .30);
+  box-shadow: 0 0 0 var(--gap) var(--text);
 }
