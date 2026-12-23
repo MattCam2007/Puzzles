@@ -157,16 +157,23 @@ body {
 }
 .pencil-mark.visible { opacity: 1; }
 
-/* ── NUMPAD ── */
-.numpad {
+/* ── KEYPAD ──
+   One 6-across grid: 1–6 on the first row, then 7–9 plus the three action
+   buttons on the second. .numpad and .action-row dissolve into it. */
+.keypad {
   width: 100%; max-width: 420px;
-  display: grid; grid-template-columns: repeat(9,1fr);
-  gap: 5px; margin-top: 10px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px; margin-top: 12px;
 }
+.numpad, .action-row { display: contents; }
+.keypad.numpad-hidden { grid-template-columns: repeat(3, 1fr); }
+.keypad.numpad-hidden .numpad { display: none; }
+
+/* ── NUMBER BUTTONS ── */
 .num-btn {
   background: var(--surface); border: 1.5px solid var(--surface3);
   color: var(--text); font-family: 'Space Grotesk', sans-serif;
-  font-size: clamp(0.95rem, 3.8vw, 1.3rem); font-weight: 700;
+  font-size: clamp(1.3rem, 6.4vw, 1.75rem); font-weight: 700;
   aspect-ratio: 1; border-radius: var(--radius-sm); cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   transition: all 0.12s; position: relative;
@@ -186,30 +193,27 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(1rem, 4vw, 1.4rem);
+  font-size: clamp(1.4rem, 6.8vw, 1.9rem);
   font-weight: 800;
   color: var(--success);
   background: rgba(134,239,172,0.1);
   border-radius: inherit;
 }
 .num-btn .count-badge {
-  position: absolute; bottom: 2px; right: 3px;
-  font-size: 0.48rem; color: var(--text-muted); font-weight: 500;
+  position: absolute; bottom: 3px; right: 5px;
+  font-size: 0.6rem; color: var(--text-muted); font-weight: 500;
 }
 
-/* ── ACTION ROW ── */
-.action-row {
-  width: 100%; max-width: 420px;
-  display: grid; grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px; margin-top: 8px;
-}
+/* ── ACTION BUTTONS ── */
 .action-btn {
   background: var(--surface); border: 1.5px solid var(--surface3);
   color: var(--text-dim); font-family: 'Space Grotesk', sans-serif;
-  font-size: 0.82rem; font-weight: 600; padding: 10px;
+  font-size: clamp(0.6rem, 2.9vw, 0.78rem); font-weight: 600; line-height: 1.4;
+  padding: 2px; word-spacing: 100vw; /* break at the space: icon above label */
   border-radius: var(--radius-sm); cursor: pointer; text-align: center;
   transition: all 0.12s;
 }
+.numpad-hidden .action-btn { font-size: 0.82rem; padding: 12px 10px; word-spacing: normal; }
 .action-btn:active { background: var(--surface3); }
 .action-btn.danger { color: var(--error); }
 .action-btn.hidden { visibility: hidden; pointer-events: none; }

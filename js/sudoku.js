@@ -441,7 +441,7 @@ function applySettingsToUI() {
   $('#hintBtn').classList.toggle('hidden', !cfg.showHints);
 
   // numpad visibility
-  $('#numpad').style.display = cfg.showNumpad ? 'grid' : 'none';
+  $('#keypad').classList.toggle('numpad-hidden', !cfg.showNumpad);
 
   // strike rows in settings
   const needsStrikes = cfg.checkMistakes;
