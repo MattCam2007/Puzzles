@@ -7,8 +7,10 @@
    ============================================================ */
 
 body {
-  padding: 14px 12px 24px;
+  padding: 14px 12px max(12px, env(safe-area-inset-bottom));
   overflow-x: hidden;
+  /* exactly one screen: the board pans inside .board-area, not the page */
+  height: 100dvh;
 }
 
 /* ── HEADER ── */
@@ -88,22 +90,49 @@ body {
 .btn-top:active { background: var(--surface3); }
 .btn-top.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
 
-/* ── BOARD WRAP ── */
-.board-wrap {
-  width: 100%; max-width: 600px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+/* ── BOARD AREA ──
+   Takes whatever screen is left over. Sized purely by flex, never by the
+   board, because layoutBoard() measures it to work out the cell size. */
+.board-area {
+  width: 100%; flex: 1 1 0; min-height: 180px;
+  display: flex; justify-content: center; align-items: flex-start;
 }
 
-/* ── BOARD GRID ── */
+/* the window onto the board: hugs small boards, pans around big ones */
+.board-wrap {
+  max-width: 100%; max-height: 100%;
+  overflow: auto; overscroll-behavior: contain;
+  border: 2px solid var(--surface3); border-radius: var(--radius);
+  touch-action: pan-x pan-y;   /* pinch is handled in minesweeper.js */
+}
+
+/* ── BOARD GRID ── (--cell / --gap / --cols / --rows set by JS) */
 .board {
-  display: inline-grid;
+  display: grid; width: max-content;
   grid-template-columns: repeat(var(--cols, 9), var(--cell, 32px));
   grid-template-rows:    repeat(var(--rows, 9), var(--cell, 32px));
-  gap: 2px;
+  gap: var(--gap, 2px);
   background: color-mix(in srgb, var(--surface3) var(--board-alpha), transparent);
-  border: 2px solid var(--surface3); border-radius: var(--radius); overflow: hidden;
-  touch-action: pan-x pan-y;
+}
+
+/* ── NAV BAR ── */
+.nav-bar {
+  width: 100%; max-width: 600px; margin-top: 10px;
+  display: flex; align-items: center; gap: 10px;
+}
+.nav-bar[hidden] { display: none; }
+.nav-bar .btn-top { min-height: 48px; font-size: 0.85rem; }
+.nav-bar #zoomBtn { margin-left: auto; }
+.nav-bar #flagModeBtn { min-width: 96px; }
+.minimap {
+  position: relative; flex: none; overflow: hidden; cursor: pointer;
+  border-radius: 3px; outline: 1px solid var(--surface3);
+  touch-action: none;
+}
+.minimap canvas { display: block; }
+.minimap-view {
+  position: absolute; left: 0; top: 0; pointer-events: none;
+  border: 2px solid var(--accent2); border-radius: 3px;
 }
 
 /* ── CELLS ── */
@@ -128,6 +157,9 @@ body {
 .cell.covered:active {
   border-color: color-mix(in srgb, var(--surface3) var(--board-alpha), transparent);
 }
+
+/* overview: cells too small for a full bevel */
+.board.tiny .cell.covered { border-width: 1px; }
 
 /* keyboard cursor */
 .cell.cursor {
@@ -207,12 +239,10 @@ html[data-theme="sakura"] .cell.n8 { color: #6b7280; }
   margin-top: 12px; background: var(--surface);
   border: 1px solid var(--surface3);
   border-radius: var(--radius); padding: 14px 18px;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  opacity: 0; pointer-events: none;
-  transform: translateY(6px);
-  transition: opacity .25s, transform .25s;
+  display: none; align-items: center; justify-content: space-between; gap: 12px;
 }
-.banner.show { opacity: 1; pointer-events: all; transform: translateY(0); }
+.banner.show { display: flex; animation: ms-banner-in .25s; }
+@keyframes ms-banner-in { from { opacity: 0; transform: translateY(6px); } }
 .banner-left  { display: flex; flex-direction: column; gap: 2px; }
 .banner-title {
   font-size: 1.2rem; font-weight: 800;
@@ -263,4 +293,34 @@ html[data-contrast="high"] .cell.covered {
 html[data-contrast="high"] .cell.revealed {
   background: color-mix(in srgb,
     color-mix(in srgb, var(--bg) 55%, var(--cell-empty)) var(--board-alpha), transparent);
+}
+
+/* ── SMALL SCREENS ── give the board the room the title would take */
+@media (max-width: 480px), (max-height: 500px) {
+  .title { display: none; }
+  .header-right { width: 100%; }
+  .header .face-btn { margin-left: auto; }
+}
+@media (max-width: 370px) {
+  .header-right, .board-top-bar, .nav-bar { gap: 5px; }
+  .score-box { padding: 5px 7px; min-width: 44px; }
+  .board-top-left { gap: 5px; }
+  .board-top-bar .btn, .board-top-bar .btn-top { padding-left: 8px; padding-right: 8px; }
+  .nav-bar .btn-top { padding: 7px 9px; font-size: 0.8rem; }
+  .nav-bar #flagModeBtn { min-width: 80px; }
+}
+/* phone on its side: one row of controls, nav bar down the right edge */
+@media (max-height: 500px) and (min-width: 560px) {
+  body {
+    display: grid; padding-top: 8px; column-gap: 12px;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .header { width: auto; margin-bottom: 8px; }
+  .header .face-btn { margin-left: 0; }
+  .board-top-bar { grid-column: 2 / 4; }
+  .board-area { grid-row: 2; grid-column: 1 / 3; height: 100%; min-height: 0; }
+  .nav-bar { grid-row: 2; grid-column: 3; width: auto; margin: 0; flex-direction: column; }
+  .nav-bar #zoomBtn { margin-left: 0; }
+  .banner { grid-row: 3; grid-column: 1 / 4; margin-top: 8px; padding: 8px 14px; max-width: none; }
 }

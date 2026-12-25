@@ -358,6 +358,45 @@ async function main() {
           if (covered >= 0) cursor = [Math.floor(covered / cols), covered % cols];
         },
       });
+
+      // Big boards on a phone: playable cells inside a panning window
+      await page.setViewportSize({ width: 390, height: 664 });
+      const view = (difficulty) => page.evaluate((d) => {
+        cfg.difficulty = d; cfg.cellPx = 0;
+        startGame();
+        const w = $('#boardWrap');
+        return {
+          cell: cellPx, nav: !$('#navBar').hidden,
+          overX: w.scrollWidth - w.clientWidth, overY: w.scrollHeight - w.clientHeight,
+          page: document.documentElement.scrollHeight - innerHeight,
+        };
+      }, difficulty);
+      const beg = await view('beginner');
+      report(`${name}: beginner fits a phone uncropped`,
+        !beg.nav && beg.overX === 0 && beg.overY === 0 && beg.page <= 0, JSON.stringify(beg));
+      const exp = await view('expert');
+      report(`${name}: expert pans at a playable size on a phone`,
+        exp.nav && exp.cell >= 30 && exp.overX > 0 && exp.page <= 0, JSON.stringify(exp));
+
+      await page.click('#zoomBtn');
+      await page.waitForFunction(() => cellPx === fitCell);
+      const whole = await page.evaluate(() => {
+        const w = $('#boardWrap');
+        return w.scrollWidth <= w.clientWidth && w.scrollHeight <= w.clientHeight;
+      });
+      report(`${name}: whole-board view shows everything`, whole);
+
+      const tap = await page.evaluate(async () => {
+        const cell = $('#board').children[0], r = cell.getBoundingClientRect();
+        const at = { bubbles: true, pointerType: 'touch', clientX: r.left + 2, clientY: r.top + 2 };
+        cell.dispatchEvent(new PointerEvent('pointerdown', at));
+        cell.dispatchEvent(new PointerEvent('pointerup', at));
+        cell.dispatchEvent(new MouseEvent('click', at));
+        await new Promise(res => setTimeout(res, 400));
+        return { revealedCount, cellPx, fitCell };
+      });
+      report(`${name}: overview tap zooms in instead of revealing`,
+        tap.revealedCount === 0 && tap.cellPx > tap.fitCell, JSON.stringify(tap));
     });
 
     await runPageSuite(browser, baseUrl, 'abacus', async (page) => {
