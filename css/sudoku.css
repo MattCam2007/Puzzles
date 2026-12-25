@@ -26,18 +26,21 @@
   --note-ink:  color-mix(in srgb, var(--text) 88%, var(--tile));
   --quiet-ink: color-mix(in srgb, var(--text) 72%, var(--surface));
 
-  --cell: 46px;    /* overridden by JS */
-  --gap:  clamp(2px, calc(var(--cell) * .05), 4px);
+  --bar: 420px;    /* width of the header, controls and keypad */
+  /* --cell and --gap are set on .board by layoutBoard() */
 }
 
 body {
-  padding: 14px 12px 24px;
+  padding: 14px 12px max(12px, env(safe-area-inset-bottom));
   overflow-x: hidden;
+  /* exactly one screen: big boards pan inside .board-area, not the page */
+  height: 100dvh;
 }
+body.big-board { --bar: 640px; }
 
 /* ── HEADER ── */
 .header {
-  width: 100%; max-width: 420px;
+  width: 100%; max-width: var(--bar);
   display: flex; align-items: center; justify-content: space-between;
   margin-bottom: 12px;
 }
@@ -87,7 +90,7 @@ body {
 
 /* ── BOARD TOP BAR ── */
 .board-top-bar {
-  width: 100%; max-width: 420px;
+  width: 100%; max-width: var(--bar);
   display: flex; flex-wrap: wrap; align-items: center;
   gap: 8px; margin-bottom: 8px;
 }
@@ -104,14 +107,38 @@ body {
 .btn-top.danger { color: var(--error); }
 .btn-top.hidden { visibility: hidden; pointer-events: none; }
 
-/* ── BOARD ── */
-.board-wrap { width: 100%; max-width: 420px; aspect-ratio: 1; }
+/* ── BOARD AREA ──
+   Takes whatever screen is left over. Sized purely by flex, never by the
+   board, because layoutBoard() measures it to work out the cell size. Once a
+   board is known to fit whole, .hug lets the keypad move up against it. */
+.board-area {
+  width: 100%; max-width: var(--bar); flex: 1 1 0; min-height: 200px;
+  display: flex; justify-content: center; align-items: flex-start;
+  position: relative;
+}
+.board-area.hug { flex: none; min-height: 0; }
+.board-area.building .board-wrap { opacity: .25; }
+.board-area.building::after {
+  content: 'Building puzzle…'; position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.1rem; font-weight: 700; color: var(--text);
+}
+
+/* the window onto the board: hugs small boards, pans around big ones */
+.board-wrap {
+  max-width: 100%; max-height: 100%;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
+  border-radius: var(--radius);
+  touch-action: pan-x pan-y;   /* pinch is handled in sudoku.js */
+}
+.board-wrap::-webkit-scrollbar { display: none; }
+
+/* ── BOARD GRID ──
+   One track per cell plus a spacer track between boxes, so boxes are separated
+   by space rather than lines. JS sets the tracks and places cells past the
+   spacers. */
 .board {
-  width: 100%; height: 100%;
-  /* 9 cells plus two spacer tracks between the 3×3 boxes, so boxes are
-     separated by space rather than lines. JS places cells past the spacers. */
-  --tracks: repeat(3, minmax(0, 1fr)) var(--gap) repeat(3, minmax(0, 1fr)) var(--gap) repeat(3, minmax(0, 1fr));
-  display: grid; grid-template-columns: var(--tracks); grid-template-rows: var(--tracks);
+  display: grid; width: max-content;
   gap: var(--gap); padding: var(--gap);
   background: color-mix(in srgb, var(--ground) var(--board-alpha), transparent);
   border-radius: var(--radius);
@@ -131,9 +158,26 @@ body {
   cursor: pointer; position: relative; min-width: 0; min-height: 0;
   border-radius: calc(var(--cell) * .13);
   font-family: 'Space Grotesk', sans-serif; line-height: 1;
-  font-size: calc(var(--cell) * .56); font-weight: 700; color: var(--entry-ink);
+  font-weight: 700; color: var(--entry-ink);
   transition: background 0.1s;
 }
+.board.big .cell { transition: none; }   /* up to 625 of them */
+
+/* ── SYMBOLS ── text (with --w, its width in ems) or an inline SVG */
+.sym { display: block; line-height: 1; pointer-events: none; white-space: nowrap; }
+.cell > .sym { font-size: min(calc(var(--cell) * .56), calc(var(--cell) * .84 / var(--w, 1))); }
+.cell > svg.sym { width: calc(var(--cell) * .66); height: calc(var(--cell) * .66); }
+.pencil-mark .sym { font-size: min(calc(var(--mark) * .87), calc(var(--mark) * .94 / var(--w, 1))); }
+.pencil-mark svg.sym { width: calc(var(--mark) * .78); height: calc(var(--mark) * .78); }
+.num-btn .sym { font-size: min(1em, 56cqw, calc(84cqw / var(--w, 1))); }
+.num-btn svg.sym { width: min(1em, 56cqw); height: min(1em, 56cqw); }
+.symbol-sample {
+  flex: none; width: 5.2em; display: flex; align-items: center; justify-content: space-around;
+  color: var(--text);
+}
+.symbol-sample svg.sym { width: 1.3em; height: 1.3em; }
+#symbolPicker .setting-desc { display: block; font-weight: 400; }
+
 .cell.given { --base: var(--tile-given); color: var(--text); }
 
 /* optional number-first aids: ruled-out cells sink, legal ones get an outline */
@@ -153,27 +197,32 @@ body {
 .cell.selected:not(.error) { --hl: var(--accent); --hl-amt: var(--hl-same); color: var(--text); }
 
 .pencil-grid {
-  display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr);
+  --mark: calc(var(--cell) * .9 / var(--bc));   /* room for one mark */
+  display: grid; grid-template-columns: repeat(var(--bc), minmax(0, 1fr)); grid-template-rows: repeat(var(--br), minmax(0, 1fr));
   position: absolute; inset: 5%; pointer-events: none;
 }
 .pencil-mark {
   display: flex; align-items: center; justify-content: center;
-  font-size: calc(var(--cell) * .26); font-weight: 600; line-height: 1;
-  color: var(--note-ink); opacity: 0;
+  font-weight: 600; line-height: 1; min-width: 0; min-height: 0;
+  color: var(--note-ink);
 }
-.pencil-mark.visible { opacity: 1; }
+.board.tiny .pencil-grid { visibility: hidden; }
 .cell.selected .pencil-mark { color: var(--text); }
 .pencil-mark.match { color: var(--text); font-weight: 800; }
 
 /* ── KEYPAD ──
    One 6-across grid: 1–6 on the first row, then 7–9 plus the three action
-   buttons on the second. .numpad and .action-row dissolve into it. */
+   buttons on the second. .numpad and .action-row dissolve into it. Boards
+   over 9×9 get a compact number grid with the actions on their own row. */
 .keypad {
-  width: 100%; max-width: 420px;
+  width: 100%; max-width: var(--bar);
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px; margin-top: 12px;
 }
 .numpad, .action-row { display: contents; }
+.keypad[data-size="4"] { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.keypad[data-size="4"] .num-btn, .side .num-btn { padding-bottom: 9px; }
+.keypad[data-size="6"]:not(.numpad-hidden) .action-btn { grid-column: span 2; padding: 12px 6px; word-spacing: normal; }
 .keypad.numpad-hidden { grid-template-columns: repeat(3, 1fr); }
 .keypad.numpad-hidden .numpad { display: none; }
 
@@ -185,6 +234,7 @@ body {
   aspect-ratio: 1; border-radius: var(--radius-sm); cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   transition: all 0.12s; position: relative;
+  container-type: inline-size;   /* so long numerals can shrink to fit */
 }
 .num-btn:active { transform: scale(0.88); background: var(--surface3); }
 .num-btn.num-selected {
@@ -202,7 +252,7 @@ body {
   content: '✓';
   position: absolute; inset: 0;
   display: flex; align-items: center; justify-content: center;
-  font-size: clamp(1.4rem, 6.8vw, 1.9rem); font-weight: 800;
+  font-size: 1.1em; font-weight: 800;
   color: var(--done);
 }
 .num-btn.completed-num .count-badge { display: none; }
@@ -227,6 +277,48 @@ body {
 .action-btn.hidden { visibility: hidden; pointer-events: none; }
 .action-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--entry-ink); }
 .action-btn.mode-numfirst { background: var(--accent-dim); border-color: var(--accent); color: var(--entry-ink); }
+
+/* ── BIG BOARDS ── */
+.big-board .keypad { display: flex; flex-direction: column; gap: 8px; }
+.big-board .numpad { display: grid; gap: 5px; grid-template-columns: repeat(9, minmax(0, 1fr)); }
+.big-board .keypad[data-size="12"] .numpad { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.big-board .keypad[data-size="16"] .numpad { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.big-board .num-btn { aspect-ratio: auto; height: 42px; font-size: 1.2rem; padding-bottom: 7px; }
+.big-board .num-btn .count-badge { bottom: 2px; font-size: 0.55rem; }
+.big-board .action-row { display: flex; align-items: stretch; gap: 8px; }
+.big-board .action-btn { flex: 1 1 0; min-height: 48px; padding: 2px 6px; font-size: 0.78rem; line-height: 1.25; }
+
+.minimap {
+  position: relative; flex: none; align-self: center; overflow: hidden; cursor: pointer;
+  border-radius: 3px; outline: 1px solid var(--surface3); touch-action: none;
+}
+.minimap canvas { display: block; width: 50px; height: 50px; }
+.minimap-view {
+  position: absolute; left: 0; top: 0; pointer-events: none;
+  border: 2px solid var(--text); border-radius: 3px;
+}
+[hidden] { display: none !important; }
+
+/* controls down the right-hand side (see layoutBoard) */
+body.side {
+  --bar: 100%;
+  display: grid; column-gap: 16px; justify-content: center;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 400px);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.side .board-area { grid-area: 1 / 1 / 4 / 2; height: 100%; min-height: 0; align-items: center; }
+.side .header, .side .board-top-bar, .side .keypad { grid-column: 2; }
+.side .keypad { align-self: start; margin-top: 4px; }
+.side .title { font-size: 1.7rem; }
+@media (max-width: 1150px) { .side .title { display: none; } .side .header-right { width: 100%; } .side #mistakesWrap { margin-right: auto; } }
+.side .btn-label { display: none; }
+.side .board-top-bar, .side .board-top-left { gap: 5px; }
+.side .btn, .side .btn-top { padding-left: 10px; padding-right: 10px; }
+.side .difficulty-select { padding: 8px 22px 8px 8px; background-position: right 7px center; }
+@media (max-width: 480px) {
+  .btn-label { display: none; }
+  .board-top-left, .board-top-bar { gap: 6px; }
+}
 
 /* ── OVERLAY ── */
 .overlay {

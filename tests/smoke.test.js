@@ -268,7 +268,7 @@ async function main() {
           if (cfg.inputMode !== m) document.getElementById('modeToggleBtn').click();
           if (m === 'number') handleNumTap(5);
           const given = document.querySelector('#board .cell.given');
-          given.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          given.click();
           const out = { peers: document.querySelectorAll('#board .cell.peer').length,
                         sel: given.classList.contains('selected') };
           selected = null; selectedNum = null; renderBoard(); renderNumpad();
@@ -318,6 +318,105 @@ async function main() {
       const overlayShown = await page.evaluate(() => document.getElementById('overlay').classList.contains('show'));
       const overlayTitle = await page.evaluate(() => document.getElementById('overlayTitle').textContent);
       report(`${name}: game-over state survives reload`, overlayShown && overlayTitle.includes('Game Over'), `shown=${overlayShown} title="${overlayTitle}"`);
+    });
+
+    // Sizes, symbols, and panning around the boards that don't fit a phone
+    await runPageSuite(browser, baseUrl, 'sudoku-big', async (page) => {
+      const name = 'sudoku-big';
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.goto(`${baseUrl}/sudoku.html`, { waitUntil: 'domcontentloaded' });
+      const settled = (n) => page.waitForFunction(
+        (n) => N === n && !$('#boardArea').classList.contains('building'), n);
+
+      for (const n of [4, 6, 12, 16, 25]) {
+        await page.selectOption('#sizeSelect', String(n));
+        await settled(n);
+        const v = await page.evaluate(() => {
+          const w = $('#boardWrap'), de = document.documentElement;
+          return { cells: $$('#board .cell').length, pads: $$('.num-btn').length, cell: cellPx,
+            pan: panning(), over: w.scrollWidth - w.clientWidth,
+            page: de.scrollHeight - innerHeight, pageX: de.scrollWidth - innerWidth };
+        });
+        report(`${name}: ${n}×${n} fits a phone, panning only above 12×12`,
+          v.cells === n * n && v.pads === n && v.cell >= 26 && v.pan === (n > 12) &&
+          (v.over > 0) === (n > 12) && v.page <= 0 && v.pageX <= 0, JSON.stringify(v));
+      }
+
+      // now on 25×25
+      await page.click('#zoomBtn');
+      await page.waitForFunction(() => cellPx === fitCell);
+      const whole = await page.evaluate(() => {
+        const w = $('#boardWrap');
+        return w.scrollWidth <= w.clientWidth && w.scrollHeight <= w.clientHeight;
+      });
+      report(`${name}: whole-board view shows everything`, whole);
+
+      const tap = await page.evaluate(async () => {
+        const i = puzzle.flat().indexOf(0), cell = $('#board').children[i], b = cell.getBoundingClientRect();
+        handleNumTap(3);
+        const at = { bubbles: true, pointerType: 'touch', clientX: b.left + 2, clientY: b.top + 2 };
+        cell.dispatchEvent(new PointerEvent('pointerdown', at));
+        cell.dispatchEvent(new MouseEvent('click', at));
+        await new Promise(res => setTimeout(res, 400));
+        handleNumTap(3);
+        return { played: hasProgress(), cellPx, fitCell };
+      });
+      report(`${name}: overview tap zooms in instead of playing`,
+        !tap.played && tap.cellPx > tap.fitCell, JSON.stringify(tap));
+
+      const box = await (await page.$('#boardWrap')).boundingBox();
+      const cdp = await page.context().newCDPSession(page);
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      const fingers = d => [{ x: cx - d, y: cy, id: 0 }, { x: cx + d, y: cy, id: 1 }];
+      const before = await page.evaluate(() => cellPx);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(40) });
+      for (const d of [50, 60, 80]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(d) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const pinched = await page.evaluate(() => ({ cellPx, saved: cfg.cellPx, played: hasProgress() }));
+      report(`${name}: pinch zooms and is remembered`,
+        pinched.cellPx > before * 1.5 && pinched.saved === pinched.cellPx && !pinched.played, JSON.stringify({ before, ...pinched }));
+
+      // two-digit typing: "1" then "2" is twelve, not one and two
+      const target = await page.evaluate(() => {
+        cfg.inputMode = 'cell'; cfg.checkMistakes = false;
+        const i = puzzle.flat().indexOf(0);
+        selected = [Math.floor(i / N), i % N];
+        return selected;
+      });
+      await page.keyboard.type('12');
+      const typedValue = await page.evaluate(() => { flushTyped(); return playerBoard[selected[0]][selected[1]]; });
+      report(`${name}: typing 12 places twelve`, typedValue === 12, `got ${typedValue}`);
+
+      // every symbol set draws all 25 values and leaves the game alone
+      await page.click('#settingsBtn');
+      for (const id of ['roman', 'greek', 'egyptian', 'letters', 'shapes']) {
+        await page.evaluate((id) => $(`[data-symbols="${id}"]`).click(), id);
+        const s = await page.evaluate(([r, c]) => ({
+          pads: new Set($$('.num-btn .sym').map(e => e.innerHTML)).size,
+          shown: $(`.cell[data-row="${r}"][data-col="${c}"] .sym`).innerHTML === $$('.num-btn .sym')[11].innerHTML,
+          value: playerBoard[r][c],
+        }), target);
+        report(`${name}: ${id} symbols`, s.pads === 25 && s.shown && s.value === 12, JSON.stringify(s));
+      }
+      await page.evaluate(() => closeSettings());
+
+      // another size sets this game aside; coming back (even after a reload) resumes it
+      const state = () => JSON.stringify([puzzle, playerBoard]);
+      const saved = await page.evaluate(state);
+      await page.selectOption('#sizeSelect', '9');
+      await settled(9);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const nine = await page.evaluate(() => N);
+      await page.selectOption('#sizeSelect', '25');
+      await settled(25);
+      const back = await page.evaluate(state);
+      const symbols = await page.evaluate(() => cfg.symbols);
+      report(`${name}: switching size and back resumes the game`,
+        nine === 9 && back === saved && symbols === 'shapes', `nine=${nine} same=${back === saved} symbols=${symbols}`);
+
+      await page.evaluate(() => { playerBoard = solution.map(r => [...r]); checkWin(); });
+      report(`${name}: completing 25×25 wins`, await page.evaluate(() =>
+        gameOver && $('#overlayTitle').textContent.includes('Solved')));
     });
 
     await runPageSuite(browser, baseUrl, 'kakuro', async (page) => {

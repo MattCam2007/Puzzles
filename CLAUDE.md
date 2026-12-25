@@ -21,6 +21,7 @@ Puzzles/
 │   ├── theme-builder.js      ← custom theme editor UI
 │   ├── logic-engine.js       ← Logic Grid generation/solving (pure, DOM-free, Node-testable)
 │   ├── logic-packs.js        ← Logic Grid story packs (data; templated prose contract)
+│   ├── sudoku-engine.js      ← Sudoku generation/solving + symbol sets (pure, DOM-free, Node-testable)
 │   ├── abacus-engine.js      ← Abacus board state/physics/questions (pure, DOM-free, Node-testable)
 │   └── <game>.js             ← complete game logic / UI layer
 ├── data/                     ← word lists and other data files (add here)
@@ -30,7 +31,7 @@ Puzzles/
 
 Every game HTML loads scripts in this order: `common.js` → `theme.js` → `<game>.js`
 (Logic Grid inserts `logic-packs.js` → `logic-engine.js` before `logic.js`; Abacus
-inserts `abacus-engine.js` before `abacus.js`).
+inserts `abacus-engine.js` before `abacus.js`; Sudoku `sudoku-engine.js` before `sudoku.js`).
 
 ## Local development
 
@@ -46,6 +47,7 @@ Tests (plain Node, no dependencies):
 ```bash
 node tests/logic-engine.test.js   # Logic Grid engine: validity, no-guessing, packs
 node tests/abacus-engine.test.js  # Abacus engine: working steps, move coach, layout, lessons
+node tests/sudoku-engine.test.js  # Sudoku engine: every size/difficulty unique and solvable, symbols
 node tests/smoke.test.js          # headless-browser smoke suite: boots every game, checks settings/theme/reload
 ```
 
@@ -471,6 +473,19 @@ so defaults stay authentic while every explicit choice still applies everywhere.
 - **Coaching is computed, not scripted.** `E.nextMove()` derives the next single-digit move from
   the actual beads, so lessons (`E.lessonsFor()`) are just lists of `[op, ...numbers]`.
 - Extra keys: `abacus-lessons` (finished lesson ids per style).
+
+---
+
+### Sudoku: sizes, symbols and the board view
+
+- **Sizes come from `E.SIZES`** in `js/sudoku-engine.js` (box shape + clue targets); the size picker,
+  numpad and grid tracks all follow it. In `js/sudoku.js` use `N` and `geo` (`peers`, `boxOf`), never 9 or 3.
+- **Values are always 1…N; symbols are only drawing.** Add a set to `E.SYMBOLS` with `text(v)` or
+  `svg(v)` covering 1–25 and it appears in settings. Draw values with `symbolHTML(v)`, never `textContent`.
+- **Boards above 9×9 never need guessing**: `ruleFor()` picks the logic a puzzle must yield to.
+- **View** is Minesweeper's fit/pan/zoom/mini-map: `layoutBoard()` measures `#boardArea`. Play on `click`,
+  not `pointerdown`, or dragging the board fills cells.
+- Extra keys: `sudoku-game-<n>` holds an unfinished game while another size is being played.
 
 ---
 
