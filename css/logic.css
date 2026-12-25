@@ -67,6 +67,7 @@ body {
   border-radius: var(--radius-sm); cursor: pointer;
   transition: background 0.15s; white-space: nowrap;
 }
+.btn-top:disabled { opacity: 0.4; cursor: default; }
 .btn-top:active { background: var(--surface3); }
 .btn-top.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
 
@@ -134,10 +135,20 @@ body {
   padding: 8px 11px; border-radius: var(--radius-sm);
   border: 1px solid var(--surface3); background: var(--surface2);
   color: var(--text-dim); cursor: pointer; transition: background 0.12s;
+  display: flex; align-items: center; gap: 6px;
 }
+.clue-text { flex: 1; min-width: 0; }
+.clue-done {
+  flex: none; width: 32px; height: 32px; margin: -4px -6px -4px 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: none; border: 0; color: var(--text-muted);
+  font: inherit; font-weight: 700; opacity: 0.55;
+}
+.clue-item.used .clue-done { color: var(--success); opacity: 1; }
 .clue-item:active { background: var(--surface3); }
 .clue-item.highlighted { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
-.clue-item.used { opacity: 0.5; text-decoration: line-through; }
+.clue-item.used { opacity: 0.5; }
+.clue-item.used .clue-text { text-decoration: line-through; }
 .clue-item .clue-num { color: var(--text-muted); font-weight: 700; margin-right: 4px; }
 .clue-empty {
   font-size: 0.8rem; line-height: 1.45; font-style: italic;
@@ -213,6 +224,10 @@ table.logic-grid {
 .logic-grid td.cell.cell-auto { color: var(--text-muted); font-size: calc(var(--cell) * 0.5); }
 .logic-grid td.cell.bad { background: color-mix(in srgb, var(--error) 28%, transparent) !important; }
 
+/* the selected clue: its values' headers, and the cell it is about */
+.logic-grid th.hot, .logic-grid th.hot .item-name { color: var(--accent2); }
+.logic-grid td.cell.clue-target { box-shadow: inset 0 0 0 2px var(--accent); }
+
 /* category band headers */
 .logic-grid th.cat-header {
   font-size: 0.6rem; font-weight: 700; color: var(--text-muted);
@@ -244,7 +259,7 @@ table.logic-grid {
 /* triangular row-category label — vertical to save horizontal space */
 .logic-grid th.rowcat-label {
   writing-mode: vertical-rl; transform: rotate(180deg);
-  width: 20px; padding: 2px 0; font-size: 0.52rem; letter-spacing: 0.04em;
+  width: 21px; min-width: 21px; padding: 2px 0; font-size: 0.52rem; letter-spacing: 0.04em;
   position: sticky; left: 0; z-index: 4;
   background: var(--surface2);
 }
@@ -325,9 +340,13 @@ html[data-theme="sakura"] .logic-grid td.cell.cell-no  { color: #c0392b; }
   .clue-item { font-size: 0.78rem; padding: 8px 10px; line-height: 1.35; }
   .clues-list { gap: 4px; }   /* no height cap: the pinned board makes page scrolling natural */
 }
+@media (max-width: 420px) {
+  .board-top-right { gap: 4px; }
+  .board-top-right .btn-top { padding-inline: 9px; font-size: 0.72rem; }
+}
 /* touch ergonomics: real finger targets for the controls players hammer */
 @media (pointer: coarse) {
-  .btn-top { padding: 9px 13px; }
+  .btn-top { padding-block: 9px; }
   .filter-pill { padding: 7px 13px; font-size: 0.76rem; }
 }
 
@@ -347,4 +366,179 @@ html[data-contrast="high"] .logic-grid td.cell.cell-yes {
 }
 html[data-contrast="high"] .logic-grid td.cell.cell-no {
   background: color-mix(in srgb, var(--error) 16%, transparent);
+}
+
+/* ═══ FOCUS LAYOUT ═══
+   html.focus-ui is set by applyLayout() in logic.js. The page becomes one
+   fixed screen: controls, one big grid, then the map beside the clues —
+   and only the clue list scrolls. */
+.focus-rail, .story-close { display: none; }
+html:not(.focus-ui) #storyBtn, #storyBtn[hidden] { display: none !important; }
+
+html.focus-ui body {
+  --frow: clamp(36px, calc(35dvh / var(--rowmax, 5)), 62px);
+  --rail: 150px;
+  --round: min(var(--radius-sm), 10px);   /* Terminal's 999px is for pills only */
+  height: 100dvh; min-height: 0; overflow: hidden;
+  display: grid; justify-content: center; align-items: stretch;
+  grid-template: "header header" auto "board board" auto "rail clues" minmax(0, 1fr)
+                 / var(--rail) minmax(0, 490px);
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+           max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+html.focus-ui .header { grid-area: header; max-width: none; margin: 0; gap: 8px; }
+html.focus-ui .board-region { grid-area: board; max-width: none; padding: 0; position: relative; min-height: calc(var(--frow) * var(--rowmax, 5) + 43px); }
+html.focus-ui .focus-rail { grid-area: rail; }
+html.focus-ui .clues-panel { grid-area: clues; }
+html.focus-ui .board-top-bar,
+html.focus-ui .title,
+html.focus-ui .score-box:not(:first-child) { display: none; }
+html.focus-ui .header-right { gap: 6px; flex-wrap: nowrap; }
+html.focus-ui .board-top-left { gap: 6px; }
+html.focus-ui .header .btn { padding: 10px 11px; }
+html.focus-ui .header .difficulty-select { font-size: 0.8rem; padding: 10px 24px 10px 10px; background-position: right 8px center; }
+
+/* ── the grid ── */
+html.focus-ui .board-wrap { overflow: hidden; container-type: inline-size; }
+.focus-grid {
+  --rh: 78px;                                        /* row-header rail */
+  --colw: calc((100cqw - var(--rh)) / var(--n));
+  width: 100%; table-layout: fixed;
+}
+.focus-grid thead th { height: 42px; }
+.logic-grid.focus-grid th { position: static; padding: 0; max-width: none; border-top: 0; }
+.logic-grid.focus-grid thead th { border-top: 1px solid var(--surface3); }
+.logic-grid.focus-grid tr > :first-child { width: var(--rh); border-left: 1px solid var(--surface3); }
+.logic-grid.focus-grid thead th.corner {
+  background: var(--surface2); border-right: 1px solid var(--surface3); border-bottom: 1px solid var(--surface3);
+  font-size: 0.62rem; line-height: 1.35; color: var(--accent2); text-transform: uppercase;
+}
+.focus-grid .corner span { display: block; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-grid .corner-col { text-align: right; }
+.focus-grid .corner-row { text-align: left; }
+.focus-grid .col-header { background: var(--surface); }
+.logic-grid.focus-grid th.row-header { text-align: left; white-space: normal; }
+.item-btn {
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  width: 100%; height: 100%; min-height: 40px; padding: 2px 2px;
+  background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+  touch-action: manipulation;
+}
+.focus-grid .row-header .item-btn { min-height: var(--frow); padding: 2px 5px; text-align: left; }
+.item-name, .item-known, .cell-label { display: block; width: 100%; line-height: 1.12; }
+/* type size is whatever lets the longest word fit its column */
+.focus-grid .item-name, .focus-grid .cell-label {
+  color: var(--text); font-weight: 600;
+  font-size: min(13px, calc((var(--colw) - 5px) / (var(--len) * 0.57)));
+}
+.focus-grid .row-header .item-name { font-size: min(13px, calc((var(--rh) - 11px) / (var(--rlen) * 0.6))); }
+.focus-grid .item-known {
+  font-size: 9px; font-weight: 600; color: var(--success);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.logic-grid.focus-grid td.cell {
+  width: auto; min-width: 0; max-width: none; height: var(--frow); font-size: 24px;
+}
+.logic-grid.focus-grid td.cell.cell-no { font-size: 20px; }
+.logic-grid.focus-grid td.cell.cell-yes { background: color-mix(in srgb, var(--success) 20%, transparent); }
+.logic-grid.focus-grid td.cell.cell-auto-yes { background: color-mix(in srgb, var(--success) 9%, transparent); }
+.logic-grid.focus-grid td.cell.cell-auto { font-size: 24px; }
+
+/* one value against every category */
+.logic-grid.focus-grid th.item-title { background: var(--accent-dim); font-size: 1rem; }
+.item-title span { font-size: 0.72rem; font-weight: 500; color: var(--text-dim); margin-left: 4px; }
+.focus-back {
+  width: 100%; height: 42px; background: none; border: 0; cursor: pointer;
+  color: var(--accent2); font: inherit; font-size: 0.8rem; font-weight: 700;
+}
+.item-view .cell-mark { display: block; height: 18px; line-height: 18px; font-size: 17px; }
+.item-view td.cell-no .cell-label, .item-view td.cell-auto .cell-label { opacity: 0.45; text-decoration: line-through; }
+
+html[data-theme="sakura"] .item-known,
+html[data-theme="sakura"].focus-ui .clue-item.used .clue-done { color: #1a7a48; }
+html[data-theme="sakura"] .map-block .y { fill: #1a7a48; }
+
+/* ── the map ── */
+html.focus-ui .focus-rail { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.focus-map {
+  width: 100%; aspect-ratio: 1; flex: none;
+  display: grid; gap: 2px;
+  grid-template: repeat(var(--c), minmax(0, 1fr)) / repeat(var(--c), minmax(0, 1fr));
+}
+.map-label {
+  display: grid; place-items: center; font-size: 9px; font-weight: 700;
+  color: var(--text-dim); overflow: hidden;
+}
+.map-label.on { color: var(--accent2); }
+.map-block {
+  padding: 1px; min-width: 0; cursor: pointer; touch-action: manipulation;
+  background: var(--surface); border: 1px solid var(--surface3); border-radius: 3px;
+}
+.map-block svg { display: block; width: 100%; height: 100%; }
+.map-block .y { fill: var(--success); }
+.map-block .n { fill: var(--text-dim); opacity: 0.45; }
+.map-block.done { background: color-mix(in srgb, var(--success) 18%, var(--surface)); }
+.map-block.clue { border: 1px dashed var(--accent2); }
+.map-block.on { border: 1px solid var(--accent2); box-shadow: 0 0 0 1px var(--accent2); }
+.map-block.bad { background: color-mix(in srgb, var(--error) 45%, var(--surface)); }
+
+/* ── tools under the map ── */
+html.focus-ui .board-top-right { margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+html.focus-ui .board-top-right .btn-top {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: 42px; padding: 0; font-size: 1rem; line-height: 1.1; border-radius: var(--round);
+}
+html.focus-ui .board-top-right .tl { font-size: 0.62rem; }
+
+/* ── the clues ── */
+html.focus-ui .clues-panel { max-width: none; margin: 0; padding: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--round); }
+html.focus-ui .clues-head { margin: 0; padding: 5px 5px 5px 9px; gap: 5px; border-bottom: 1px solid var(--surface3); }
+html.focus-ui .clues-label { margin-right: auto; }
+html.focus-ui .clues-head .btn-top { padding: 8px 9px; font-size: 0.72rem; }
+html.focus-ui .clues-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; gap: 0; }
+html.focus-ui .clue-item {
+  border: 0; border-bottom: 1px solid var(--surface3); border-radius: 0; background: none;
+  flex: none; padding: 8px 4px 8px 9px; min-height: 44px; font-size: 0.8rem; line-height: 1.32; color: var(--text);
+}
+html.focus-ui .clue-item.highlighted { background: var(--accent-dim); box-shadow: inset 3px 0 0 var(--accent); }
+/* a used clue folds to one line: the list becomes what is still to do */
+html.focus-ui .clue-item.used { padding-block: 0; min-height: 36px; }
+html.focus-ui .clue-item.used .clue-done { height: 36px; margin: 0; }
+html.focus-ui .clue-item.used:not(.highlighted) .clue-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.focus-ui .clue-done { width: 36px; height: 40px; margin: -6px 0; }
+
+/* ── story sheet, floating status ── */
+html.focus-ui .story-panel { display: none; }
+html.focus-ui .story-panel.open {
+  display: block; position: fixed; z-index: 45; inset: auto 0 0; margin: 0 auto; max-width: 640px;
+  max-height: 85dvh; overflow-y: auto; background: var(--surface);
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6);
+}
+html.focus-ui .story-premise { font-size: 0.9rem; }
+html.focus-ui .story-close { display: block; width: 100%; margin-top: 12px; padding: 13px; }
+html.focus-ui .status-line {
+  position: fixed; z-index: 40; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; right: 12px;
+  width: auto; margin: 0 auto; pointer-events: none;
+}
+html.focus-ui .status-line.show { pointer-events: auto; background-color: var(--surface); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+
+@media (max-height: 600px) and (max-aspect-ratio: 11/10) {
+  html.focus-ui body { --frow: clamp(34px, calc(33dvh / var(--rowmax, 5)), 62px); gap: 6px; }
+  html.focus-ui .focus-rail { overflow-y: auto; gap: 5px; }
+  html.focus-ui .board-top-right .btn-top { height: 36px; }
+}
+@media (max-width: 350px) {
+  html.focus-ui body { --rail: 128px; }
+  .focus-grid { --rh: 66px; }
+  html.focus-ui .header .btn { padding-inline: 8px; font-size: 0.74rem; }
+}
+/* landscape / wide: grid on the left, everything else beside it */
+@media (min-aspect-ratio: 11/10) {
+  html.focus-ui body {
+    --frow: clamp(34px, calc((100dvh - 118px) / var(--rowmax, 5)), 76px);
+    grid-template: "header header header" auto "board rail clues" minmax(0, 1fr)
+                   / minmax(0, 620px) var(--rail) minmax(0, 340px);
+  }
 }

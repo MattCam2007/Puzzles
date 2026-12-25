@@ -863,6 +863,79 @@ async function main() {
         serialize: () => document.getElementById('board').innerText,
       });
     });
+
+    // Logic Grid on a phone: the focus layout must fit without page scroll at
+    // every tier, stay legible and tappable, and be solvable from it alone.
+    await runPageSuite(browser, baseUrl, 'logic-phone', async (page) => {
+      const name = 'logic-phone';
+      for (const [w, h] of [[390, 664], [375, 548], [320, 568], [844, 340]]) {
+        await page.setViewportSize({ width: w, height: h });
+        for (const difficulty of ['easy', 'medium', 'hard', 'expert']) {
+          const label = `${difficulty} @ ${w}x${h}`;
+          await page.goto(`${baseUrl}/logic.html`, { waitUntil: 'domcontentloaded' });
+          await page.selectOption('#difficultySelect', difficulty);
+          const m = await page.evaluate(() => {
+            const cell = document.querySelector('td.cell').getBoundingClientRect();
+            const doc = document.documentElement;
+            const clipped = () => [...document.querySelectorAll('.item-name, .cell-label')]
+              .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);
+            const clips = clipped();
+            document.querySelector('.row-header .item-btn').click();
+            clips.push(...clipped());
+            document.querySelector('.focus-back').click();
+            return {
+              focus: doc.classList.contains('focus-ui'),
+              cell: Math.min(cell.width, cell.height),
+              overflow: Math.max(doc.scrollHeight - innerHeight, doc.scrollWidth - innerWidth),
+              blocks: document.querySelectorAll('.map-block').length,
+              cats: PUZZLE.allCats.length,
+              clueH: document.querySelector('#cluesList').clientHeight,
+              clips,
+            };
+          });
+          report(`${name}: ${label} fits one screen`, m.focus && m.overflow <= 0, JSON.stringify(m));
+          report(`${name}: ${label} cells >= 34px`, m.cell >= 34, `cell=${m.cell}`);
+          report(`${name}: ${label} no clipped labels`, m.clips.length === 0, m.clips.join(','));
+          report(`${name}: ${label} room for clues`, m.clueH >= 110, `clueH=${m.clueH}`);
+          report(`${name}: ${label} map has every grid`, m.blocks === m.cats * (m.cats - 1) / 2, `blocks=${m.blocks}`);
+        }
+      }
+
+      // tapping a clue opens its grid and rings the cell it is about
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.selectOption('#difficultySelect', 'expert');
+      const idx = await page.evaluate(() => PUZZLE.clues.findIndex(c => c.type === 'relational'));
+      await page.locator('.clue-text').nth(idx).click();
+      const ringed = await page.evaluate(i => {
+        const c = PUZZLE.clues[i], d = document.querySelector('td.clue-target').dataset;
+        return [d.va, d.vb].sort().join() === [c.val1, c.val2].sort().join();
+      }, idx);
+      report(`${name}: clue tap opens its grid`, ringed);
+
+      // mark, undo
+      await page.locator('td.clue-target').click();
+      const marked = await page.evaluate(() => document.querySelector('td.clue-target').innerText.trim());
+      await page.locator('#undoBtn').click();
+      const undone = await page.evaluate(() => Object.keys(marks).length);
+      report(`${name}: mark then undo`, marked === '✓' && undone === 0, `marked=${marked} left=${undone}`);
+
+      // solve through the map with real clicks
+      const cats = await page.evaluate(() => PUZZLE.attrCats.length);
+      for (let j = 1; j <= cats; j++) {
+        await page.locator(`.map-block[data-i="0"][data-j="${j}"]`).click();
+        const n = await page.evaluate(() => PUZZLE.entities.length);
+        for (let e = 0; e < n; e++) {
+          const col = await page.evaluate(([j, e]) => {
+            const c = PUZZLE.allCats[j];
+            return isYes(getMark(ANCHOR, PUZZLE.entities[e], c.name, PUZZLE.sol[c.name][e])) ? -1
+              : c.values.indexOf(PUZZLE.sol[c.name][e]);
+          }, [j, e]);
+          if (col >= 0) await page.locator('#board tbody tr').nth(e).locator('td.cell').nth(col).click();
+        }
+      }
+      const won = await page.evaluate(() => solved && document.querySelector('#overlay').classList.contains('show'));
+      report(`${name}: solvable from the focus layout`, won);
+    });
   } finally {
     await browser.close();
     server.close();

@@ -600,10 +600,83 @@
     return null;
   }
 
+  /* ═══════════════════════════════════════════
+     PLAYER-MARK BOOKKEEPING
+     Everything that follows mechanically from the marks a player has
+     made — no clue is consulted and no "last cell left" is filled in, so
+     the deduction stays with the player.
+
+     cats  [{ name, values }]  (anchor first)
+     user  [{ i, a, j, b, s }] value a of cats[i] vs value b of cats[j];
+           s: 1 = ✓, 2 = ✗
+     opts.carry  false: a ✓ only crosses out its own row and column.
+                 true:  matched values also share everything known about
+                 each other in every other grid (A=B, B=C ⇒ A=C;
+                 A=B, B≠C ⇒ A≠C).
+
+     Returns { derived, conflicts }: derived marks for cells the player
+     left blank (same shape as `user`), and the player's own ✗ marks that
+     a chain of ✓ marks contradicts.
+  ═══════════════════════════════════════════ */
+  function deriveMarks(cats, user, opts) {
+    const carry = !!(opts && opts.carry);
+    const offset = [];
+    let total = 0;
+    cats.forEach((c, i) => { offset[i] = total; total += c.values.length; });
+    const catOf = [], valOf = [];
+    cats.forEach((c, i) => c.values.forEach((_, a) => { catOf.push(i); valOf.push(a); }));
+
+    const grid = Array.from({ length: total }, () => new Array(total).fill(0));
+    const yes = [], no = [];
+    user.forEach(m => {
+      const x = offset[m.i] + m.a, y = offset[m.j] + m.b;
+      grid[x][y] = grid[y][x] = m.s;
+      (m.s === 1 ? yes : no).push([x, y]);
+    });
+
+    const derived = [], conflicts = [];
+    function put(x, y, s) {
+      if (catOf[x] === catOf[y] || grid[x][y]) return;
+      grid[x][y] = grid[y][x] = s;
+      if (x > y) [x, y] = [y, x];
+      derived.push({ i: catOf[x], a: valOf[x], j: catOf[y], b: valOf[y], s });
+    }
+
+    // group = the values the player has matched together
+    const parent = catOf.map((_, x) => x);
+    const find = x => { while (parent[x] !== x) x = parent[x]; return x; };
+    if (carry) yes.forEach(([x, y]) => { parent[find(x)] = find(y); });
+    const members = catOf.map(() => []);
+    parent.forEach((_, x) => members[find(x)].push(x));
+    const group = x => members[find(x)];
+
+    if (carry) {
+      members.forEach(g => g.forEach(x => g.forEach(y => { if (x < y) put(x, y, 1); })));
+      no.forEach(([x, y]) => {
+        if (find(x) === find(y)) {
+          conflicts.push({ i: catOf[x], a: valOf[x], j: catOf[y], b: valOf[y], s: 2 });
+        } else {
+          group(x).forEach(x2 => group(y).forEach(y2 => put(x2, y2, 2)));
+        }
+      });
+    }
+    // every ✓ (made or carried) rules out the rest of its row and column
+    const allYes = [];
+    for (let x = 0; x < total; x++) for (let y = x + 1; y < total; y++) {
+      if (grid[x][y] === 1) allYes.push([x, y]);
+    }
+    allYes.forEach(([x, y]) => {
+      const rivals = z => cats[catOf[z]].values.map((_, k) => offset[catOf[z]] + k).filter(k => k !== z);
+      rivals(x).forEach(x2 => group(x2).forEach(m => group(y).forEach(n => put(m, n, 2))));
+      rivals(y).forEach(y2 => group(y2).forEach(m => group(x).forEach(n => put(m, n, 2))));
+    });
+    return { derived, conflicts };
+  }
+
   return {
     ANCHOR, LEVELS, PALETTES, CATEGORY_POOL, NAME_POOL, GRADE_BANDS,
     buildSolution, generateCandidates, clueCats,
     countSolutions, isUnique, solveByDeduction, makeDeductionSession, buildClues,
-    pickCategories, sliceKeeping, fillStoryTokens, generatePuzzle,
+    pickCategories, sliceKeeping, fillStoryTokens, generatePuzzle, deriveMarks,
   };
 });
