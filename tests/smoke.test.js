@@ -262,6 +262,21 @@ async function main() {
       await page.click('.strike-opt[data-val="3"]');
       await page.evaluate(() => document.getElementById('settingsBackdrop').click());
 
+      // row/column/box highlight must work in both input modes
+      for (const mode of ['cell', 'number']) {
+        const hl = await page.evaluate((m) => {
+          if (cfg.inputMode !== m) document.getElementById('modeToggleBtn').click();
+          if (m === 'number') handleNumTap(5);
+          const given = document.querySelector('#board .cell.given');
+          given.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          const out = { peers: document.querySelectorAll('#board .cell.peer').length,
+                        sel: given.classList.contains('selected') };
+          selected = null; selectedNum = null; renderBoard(); renderNumpad();
+          return out;
+        }, mode);
+        report(`${name}: ${mode}-first tap highlights row, column and box`, hl.peers === 20 && hl.sel, JSON.stringify(hl));
+      }
+
       await checkOverlaySanity(page, name, '#overlay');
       await checkSettingsAndTheme(page, name);
 

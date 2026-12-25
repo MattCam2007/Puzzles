@@ -168,6 +168,8 @@ function renderBoard() {
       const cell = document.createElement('div');
       cell.className = 'cell';
       cell.dataset.row = r; cell.dataset.col = c;
+      // skip the spacer tracks between boxes (see .board in sudoku.css)
+      cell.style.gridArea = `${r+1+Math.floor(r/3)} / ${c+1+Math.floor(c/3)}`;
       const isGiven = puzzle[r][c] !== 0;
       const pv = playerBoard[r][c];
       const marks = pencilMarks[r][c];
@@ -197,52 +199,29 @@ function renderBoard() {
 }
 
 function applyHighlights() {
-  const cells = $$('.cell');
-  cells.forEach(cell => {
-    cell.classList.remove('selected','numfirst-selected','box-hl','line-hl','same-number','candidate','excluded','pencil-hl');
+  // Both input modes share this. The number in focus is the armed one
+  // (number-first), otherwise whatever is in the selected cell.
+  const [sr,sc] = selected || [-1,-1];
+  const focusNum = selectedNum || (selected && (playerBoard[sr][sc] || puzzle[sr][sc])) || 0;
+
+  $$('.cell').forEach(cell => {
+    const r=+cell.dataset.row, c=+cell.dataset.col;
+    const cv = playerBoard[r][c] || puzzle[r][c];
+    const isSel = r===sr && c===sc;
+    const sameBox = Math.floor(r/3)===Math.floor(sr/3) && Math.floor(c/3)===Math.floor(sc/3);
+    const pencilHl = cfg.highlightPencil && !cv && focusNum>0 && pencilMarks[r][c].has(focusNum);
+    // candidate / excluded: empty cells the armed number can / cannot go in
+    const armedEmpty = !cv && selectedNum!==null;
+    const legal = armedEmpty && isLegalPlacement(r, c, selectedNum);
+
+    cell.classList.toggle('selected', isSel);
+    cell.classList.toggle('peer', !!selected && cfg.highlight && !isSel && (r===sr || c===sc || sameBox));
+    cell.classList.toggle('same-number', cfg.sameNum && focusNum>0 && cv===focusNum);
+    cell.classList.toggle('pencil-hl', pencilHl);
+    cell.classList.toggle('candidate', cfg.showCandidates && legal);
+    cell.classList.toggle('excluded', cfg.showExcluded && armedEmpty && !legal);
+    $$('.pencil-mark', cell).forEach((m, i) => m.classList.toggle('match', pencilHl && i+1===focusNum));
   });
-
-  if (cfg.inputMode === 'cell' && selected) {
-    const [sr,sc] = selected;
-    const selVal = playerBoard[sr][sc] || puzzle[sr][sc];
-    const boxR=Math.floor(sr/3)*3, boxC=Math.floor(sc/3)*3;
-    cells.forEach(cell => {
-      const r=+cell.dataset.row, c=+cell.dataset.col;
-      if (r===sr && c===sc) { cell.classList.add('selected'); return; }
-      if (cfg.highlight) {
-        const inBox = r>=boxR&&r<boxR+3&&c>=boxC&&c<boxC+3;
-        if (inBox) cell.classList.add('box-hl');
-        else if (r===sr||c===sc) cell.classList.add('line-hl');
-      }
-      if (cfg.sameNum && selVal) {
-        const cv = playerBoard[r][c] || puzzle[r][c];
-        if (cv===selVal) cell.classList.add('same-number');
-        else if (cfg.highlightPencil && puzzle[r][c]===0 && playerBoard[r][c]===0 && pencilMarks[r][c].has(selVal)) {
-          cell.classList.add('pencil-hl');
-        }
-      }
-    });
-  }
-
-  if (cfg.inputMode === 'number' && selectedNum) {
-    cells.forEach(cell => {
-      const r=+cell.dataset.row, c=+cell.dataset.col;
-      const cv = playerBoard[r][c] || puzzle[r][c];
-      // highlight existing placements of this number
-      if (cfg.sameNum && cv===selectedNum) cell.classList.add('numfirst-selected');
-      else if (cfg.highlightPencil && puzzle[r][c]===0 && playerBoard[r][c]===0 && pencilMarks[r][c].has(selectedNum)) {
-        cell.classList.add('pencil-hl');
-      }
-      // candidate cells: empty, no conflict, not a given
-      if (cfg.showCandidates && puzzle[r][c]===0 && playerBoard[r][c]===0 && isLegalPlacement(r, c, selectedNum)) {
-        cell.classList.add('candidate');
-      }
-      // excluded cells: empty, has a conflict
-      if (cfg.showExcluded && puzzle[r][c]===0 && playerBoard[r][c]===0 && !isLegalPlacement(r, c, selectedNum)) {
-        cell.classList.add('excluded');
-      }
-    });
-  }
 }
 
 function renderNumpad() {
@@ -612,7 +591,7 @@ function updateCellSize() {
   const wrap = document.querySelector('.board-wrap');
   if (!wrap) return;
   const avail = wrap.clientWidth;
-  const cell = Math.floor((avail - 8 * 1 - 4) / 9); // 8 one-px gaps + 2px border each side
+  const cell = Math.floor(avail / 9.7); // 9 cells + 14 gaps of .05 cell (see --gap)
   document.documentElement.style.setProperty('--cell', Math.max(30, cell) + 'px');
 }
 window.addEventListener('resize', updateCellSize);
