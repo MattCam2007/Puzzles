@@ -22,8 +22,8 @@
   /* ── accents ── */
   --accent:      #7c6af7;
   --accent2:     #c084fc;
-  --accent-dim:  rgba(124,106,247,0.18);
-  --accent-dim2: rgba(192,132,252,0.12);
+  --accent-dim:  rgba(var(--accent-rgb), 0.18);
+  --accent-dim2: rgba(var(--accent2-rgb), 0.12);
   --cyan:        #56cfe1;  /* functional secondary (e.g. Kakuro "down" clues) */
 
   /* ── text ── */

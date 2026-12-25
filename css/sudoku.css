@@ -4,14 +4,30 @@
    ============================================================ */
 
 :root {
-  --given:          #c8c4e8;
-  --pencil:         #7c70b8;
-  --pencil-hl:      rgba(124, 112, 184, 0.20);
-  --highlight-box:  rgba(var(--accent-rgb),  0.08);
-  --highlight-row:  rgba(var(--accent2-rgb), 0.06);
-  --highlight-sel:  rgba(var(--accent-rgb),  0.28);
-  --numfirst-sel:   rgba(var(--accent2-rgb), 0.32);
-  --cell: 46px;
+  /* ── Board palette ── (same system as kakuro.css)
+     Everything is mixed from the active theme's own tokens, so built-in,
+     custom, dark and light themes all work with no per-theme overrides.
+       ground  a shade darker than the page; shows through as the gaps
+       tile    fillable cells, lifted toward white
+       given   printed cells, about halfway back down to the ground */
+  --lift:   20%;   /* tile strength   */
+  --shade:  18%;   /* ground strength */
+  --sink:   55%;   /* how far givens drop from tile toward ground */
+  --ground: color-mix(in srgb, color-mix(in srgb, var(--accent) 35%, #000) var(--shade), var(--bg));
+  --tile:   color-mix(in srgb, color-mix(in srgb, var(--accent) 28%, #fff) var(--lift), var(--bg));
+  --tile-given: color-mix(in srgb, var(--ground) var(--sink), var(--tile));
+
+  /* highlight strengths: how much accent is mixed into the cell underneath */
+  --hl-peer: 20%;
+  --hl-note: 34%;
+  --hl-same: 48%;
+
+  --entry-ink: color-mix(in srgb, var(--accent) 45%, var(--text));
+  --note-ink:  color-mix(in srgb, var(--text) 88%, var(--tile));
+  --quiet-ink: color-mix(in srgb, var(--text) 72%, var(--surface));
+
+  --cell: 46px;    /* overridden by JS */
+  --gap:  clamp(2px, calc(var(--cell) * .05), 4px);
 }
 
 body {
@@ -54,8 +70,8 @@ body {
   transition: background 0.15s; white-space: nowrap;
 }
 .btn:active { background: var(--surface3); }
-.btn.accent { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
-.btn.accent:active { background: rgba(124,106,247,0.3); }
+.btn.accent { background: var(--accent-dim); border-color: var(--accent); color: var(--entry-ink); }
+.btn.accent:active { background: rgba(var(--accent-rgb), 0.3); }
 
 /* ── LIVES (in header) ── */
 .mistakes-wrap {
@@ -79,7 +95,7 @@ body {
 .board-top-right { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .btn-top {
   background: var(--surface); border: 1px solid var(--surface3);
-  color: var(--text-dim); font-family: 'Space Grotesk', sans-serif;
+  color: var(--quiet-ink); font-family: 'Space Grotesk', sans-serif;
   font-size: 0.78rem; font-weight: 600; padding: 7px 12px;
   border-radius: var(--radius-sm); cursor: pointer;
   transition: background 0.15s; white-space: nowrap;
@@ -92,70 +108,62 @@ body {
 .board-wrap { width: 100%; max-width: 420px; aspect-ratio: 1; }
 .board {
   width: 100%; height: 100%;
-  display: grid; grid-template-columns: repeat(9,1fr); grid-template-rows: repeat(9,1fr);
-  gap: 1px;
-  background: var(--surface3);
-  background: color-mix(in srgb, var(--surface3) var(--board-alpha), transparent);
-  border: 2px solid var(--surface3); border-radius: var(--radius); overflow: hidden;
+  /* 9 cells plus two spacer tracks between the 3×3 boxes, so boxes are
+     separated by space rather than lines. JS places cells past the spacers. */
+  --tracks: repeat(3, minmax(0, 1fr)) var(--gap) repeat(3, minmax(0, 1fr)) var(--gap) repeat(3, minmax(0, 1fr));
+  display: grid; grid-template-columns: var(--tracks); grid-template-rows: var(--tracks);
+  gap: var(--gap); padding: var(--gap);
+  background: color-mix(in srgb, var(--ground) var(--board-alpha), transparent);
+  border-radius: var(--radius);
 }
-.cell {
-  background: var(--cell-empty);
-  background: color-mix(in srgb, var(--cell-empty) var(--board-alpha), transparent); display: flex; align-items: center; justify-content: center;
-  cursor: pointer; position: relative;
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: calc(var(--cell) * .52); font-weight: 700; color: var(--text);
-  transition: background 0.1s; overflow: hidden;
-}
-.cell:active { background: var(--surface3); }
-.cell[data-col="2"] { border-right: 2px solid var(--surface3); }
-.cell[data-col="5"] { border-right: 2px solid var(--surface3); }
-.cell[data-row="2"] { border-bottom: 2px solid var(--surface3); }
-.cell[data-row="5"] { border-bottom: 2px solid var(--surface3); }
 
-.cell.given { color: var(--given); }
-.cell.box-hl { background: var(--highlight-box); }
-.cell.line-hl { background: var(--highlight-row); }
-.cell.selected { background: var(--highlight-sel) !important; }
-.cell.numfirst-selected { background: var(--numfirst-sel) !important; }
-.cell.same-number { background: var(--accent-dim2); }
-.cell.pencil-hl { background: var(--pencil-hl); }
-.cell.error { color: var(--error); }
-.cell.candidate::after {
-  content: '';
-  position: absolute;
-  width: 28%; height: 28%;
-  border-radius: 50%;
-  background: rgba(192,132,252,0.55);
-  box-shadow: 0 0 6px 2px rgba(192,132,252,0.3);
-  pointer-events: none;
+/* ── CELLS ──
+   --base is what the cell is; --hl / --hl-amt is the state tinting it. States
+   only ever tint the base, so givens stay distinct from entries under any
+   highlight and the digits stay readable. */
+.cell {
+  --base: var(--tile);
+  --hl: var(--accent);
+  --hl-amt: 0%;
+  background: color-mix(in srgb,
+    color-mix(in srgb, var(--hl) var(--hl-amt), var(--base)) var(--board-alpha), transparent);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; position: relative; min-width: 0; min-height: 0;
+  border-radius: calc(var(--cell) * .13);
+  font-family: 'Space Grotesk', sans-serif; line-height: 1;
+  font-size: calc(var(--cell) * .56); font-weight: 700; color: var(--entry-ink);
+  transition: background 0.1s;
 }
+.cell.given { --base: var(--tile-given); color: var(--text); }
+
+/* optional number-first aids: ruled-out cells sink, legal ones get an outline */
 .cell.excluded {
-  background: rgba(248,113,113,0.07) !important;
+  --base: color-mix(in srgb, var(--ground) 80%, var(--tile));
+  background-image: repeating-linear-gradient(45deg,
+    transparent 0 4px, color-mix(in srgb, var(--text) 9%, transparent) 4px 5px);
 }
-.cell.excluded::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 4px,
-    rgba(248,113,113,0.1) 4px,
-    rgba(248,113,113,0.1) 5px
-  );
-  pointer-events: none;
-}
+.cell.candidate { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent2) 75%, transparent); }
+
+/* later rules win: peer < pencil match < same number < error < selected */
+.cell.peer        { --hl-amt: var(--hl-peer); }
+.cell.pencil-hl   { --hl: var(--accent2); --hl-amt: var(--hl-note); }
+.cell.same-number { --hl-amt: var(--hl-same); color: var(--text); }
+.cell.error       { --hl: var(--error); --hl-amt: 40%; color: color-mix(in srgb, var(--error) 35%, var(--text)); }
+.cell.selected    { box-shadow: 0 0 0 var(--gap) var(--accent); z-index: 2; }
+.cell.selected:not(.error) { --hl: var(--accent); --hl-amt: var(--hl-same); color: var(--text); }
 
 .pencil-grid {
   display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr);
-  width: 90%; height: 90%; position: absolute; inset: 5%;
+  position: absolute; inset: 5%; pointer-events: none;
 }
 .pencil-mark {
   display: flex; align-items: center; justify-content: center;
-  font-size: calc(var(--cell) * .215); font-weight: 600;
-  color: var(--pencil); opacity: 0; transition: opacity 0.1s;
+  font-size: calc(var(--cell) * .26); font-weight: 600; line-height: 1;
+  color: var(--note-ink); opacity: 0;
 }
 .pencil-mark.visible { opacity: 1; }
+.cell.selected .pencil-mark { color: var(--text); }
+.pencil-mark.match { color: var(--text); font-weight: 800; }
 
 /* ── KEYPAD ──
    One 6-across grid: 1–6 on the first row, then 7–9 plus the three action
@@ -179,35 +187,35 @@ body {
   transition: all 0.12s; position: relative;
 }
 .num-btn:active { transform: scale(0.88); background: var(--surface3); }
-.num-btn.num-selected { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
+.num-btn.num-selected {
+  background: color-mix(in srgb, var(--accent) 38%, var(--surface));
+  border-color: var(--accent);
+}
 .num-btn.completed-num {
+  --done: color-mix(in srgb, var(--success) 50%, var(--text));
   pointer-events: none;
-  border-color: rgba(134,239,172,0.35);
-  background: rgba(134,239,172,0.07);
-  color: rgba(134,239,172,0.45);
+  border-color: color-mix(in srgb, var(--done) 35%, transparent);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  color: color-mix(in srgb, var(--done) 25%, transparent);
 }
 .num-btn.completed-num::after {
   content: '✓';
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: clamp(1.4rem, 6.8vw, 1.9rem);
-  font-weight: 800;
-  color: var(--success);
-  background: rgba(134,239,172,0.1);
-  border-radius: inherit;
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: clamp(1.4rem, 6.8vw, 1.9rem); font-weight: 800;
+  color: var(--done);
 }
+.num-btn.completed-num .count-badge { display: none; }
+/* centred, so it stays inside round buttons too (Terminal) */
 .num-btn .count-badge {
-  position: absolute; bottom: 3px; right: 5px;
-  font-size: 0.6rem; color: var(--text-muted); font-weight: 500;
+  position: absolute; bottom: 4px; left: 0; right: 0; text-align: center;
+  font-size: 0.6rem; line-height: 1; color: var(--quiet-ink); font-weight: 500;
 }
 
 /* ── ACTION BUTTONS ── */
 .action-btn {
   background: var(--surface); border: 1.5px solid var(--surface3);
-  color: var(--text-dim); font-family: 'Space Grotesk', sans-serif;
+  color: var(--quiet-ink); font-family: 'Space Grotesk', sans-serif;
   font-size: clamp(0.6rem, 2.9vw, 0.78rem); font-weight: 600; line-height: 1.4;
   padding: 2px; word-spacing: 100vw; /* break at the space: icon above label */
   border-radius: var(--radius-sm); cursor: pointer; text-align: center;
@@ -217,8 +225,8 @@ body {
 .action-btn:active { background: var(--surface3); }
 .action-btn.danger { color: var(--error); }
 .action-btn.hidden { visibility: hidden; pointer-events: none; }
-.action-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
-.action-btn.mode-numfirst { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
+.action-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--entry-ink); }
+.action-btn.mode-numfirst { background: var(--accent-dim); border-color: var(--accent); color: var(--entry-ink); }
 
 /* ── OVERLAY ── */
 .overlay {
@@ -247,48 +255,17 @@ body {
   border-radius: var(--radius-sm); cursor: pointer; width: 100%;
 }
 
-html[data-theme="sakura"] {
-  --given:      #b06070;
-  --pencil:     #e0527a;
-  --pencil-hl:  rgba(224, 82, 122, 0.18);
-}
-
 /* ── Outdoor / high-contrast mode ──
-   Toggled globally via data-contrast="high" on <html> (see theme.js). Adds
-   crisp per-cell borders, marks givens as locked squares, and gives the
-   selected cell an unmistakable bright ring so the board reads in sunlight.
-   var(--text) is light on dark themes and dark on Sakura, so it contrasts on
-   every palette. */
-html[data-contrast="high"] .cell {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent);
+   Toggled globally via data-contrast="high" on <html> (see theme.js). Pushes
+   the board layers further apart and strengthens the active states. */
+html[data-contrast="high"] {
+  --lift: 30%;
+  --shade: 32%;
+  --hl-peer: 34%;
+  --hl-note: 48%;
+  --hl-same: 62%;
+  --entry-ink: color-mix(in srgb, var(--accent) 25%, var(--text));
+  --note-ink: var(--text);
 }
-/* stronger 3×3 box separators */
-html[data-contrast="high"] .cell[data-col="2"],
-html[data-contrast="high"] .cell[data-col="5"] {
-  border-right-color: color-mix(in srgb, var(--text) 55%, transparent);
-}
-html[data-contrast="high"] .cell[data-row="2"],
-html[data-contrast="high"] .cell[data-row="5"] {
-  border-bottom-color: color-mix(in srgb, var(--text) 55%, transparent);
-}
-/* givens read as locked, non-selectable squares */
-html[data-contrast="high"] .cell.given {
-  background: color-mix(in srgb, var(--text) 14%, var(--cell-empty));
-  color: var(--text);
-  font-weight: 800;
-}
-/* related-cell highlights get more punch */
-html[data-contrast="high"] .cell.box-hl,
-html[data-contrast="high"] .cell.line-hl {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-html[data-contrast="high"] .cell.same-number {
-  background: color-mix(in srgb, var(--accent2) 26%, transparent);
-}
-/* the selected cell: bright double ring */
-html[data-contrast="high"] .cell.selected,
-html[data-contrast="high"] .cell.numfirst-selected {
-  background: color-mix(in srgb, var(--accent) 55%, transparent) !important;
-  box-shadow: inset 0 0 0 3px var(--accent2), inset 0 0 0 5px var(--accent);
-  z-index: 2;
-}
+html[data-contrast="high"] .cell { font-weight: 800; }
+html[data-contrast="high"] .cell.selected { box-shadow: 0 0 0 var(--gap) var(--text); }

@@ -147,15 +147,11 @@ html[data-theme="forest"] .tile-v2048 { background: #4caf50; color: #08120a; }
 html[data-theme="forest"] .tile-vmax  { background: #4caf50; color: #08120a; }
 ```
 
-**Step 6 — Add per-game overrides for light themes only**
+**Step 6 — Per-game overrides: normally none**
 
-Skip this step for dark themes. For a light theme (like Sakura), some game-specific
-colours need overrides:
-
-- `css/sudoku.css`: override `--given` and `--pencil` so text is readable on light bg
-- `css/kakuro.css`: nothing to do — its board palette is mixed from the theme tokens
-
-See the `html[data-theme="sakura"]` block in `css/sudoku.css` as reference.
+The Sudoku and Kakuro board palettes are mixed from the theme tokens
+(`color-mix` in the `:root` block of `css/sudoku.css` / `css/kakuro.css`), so
+dark and light themes both work without overrides.
 
 **Step 7 — Test**
 
