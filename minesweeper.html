@@ -51,13 +51,25 @@
       <option value="custom">Custom</option>
     </select>
   </div>
-  <div class="board-top-right">
+  <div class="board-top-right" id="flagHome">
     <button class="btn-top" id="flagModeBtn">🚩 Flag</button>
   </div>
 </div>
 
-<div class="board-wrap" id="boardWrap">
-  <div class="board" id="board" aria-label="Minesweeper grid"></div>
+<div class="board-area" id="boardArea">
+  <div class="board-wrap" id="boardWrap">
+    <div class="board" id="board" aria-label="Minesweeper grid"></div>
+  </div>
+</div>
+
+<!-- NAV BAR (only shown when the board is too big to play at full view;
+     the Flag button moves in here while it is) -->
+<div class="nav-bar" id="navBar" hidden>
+  <div class="minimap" id="minimap" title="Tap or drag to move around the board">
+    <canvas id="minimapCanvas"></canvas>
+    <div class="minimap-view" id="minimapView"></div>
+  </div>
+  <button class="btn-top" id="zoomBtn">Whole board</button>
 </div>
 
 <!-- LOSS BANNER (non-covering, leaves the board visible to study) -->
