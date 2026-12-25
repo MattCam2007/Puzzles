@@ -85,12 +85,24 @@ python3 -m http.server 8000         # then exercise logic.html by hand
 
 ---
 
+### Unit 16 — Focus layout for phones ✅
+
+The pinned board (Unit 5) still shrank and panned a matrix that is ~670px
+square at expert, and entity rows had no cells for attribute×attribute clues
+(more than half of medium's clues). Phones now show one grid at a time with a
+map of the rest; see "Logic Grid layouts" in `CLAUDE.md`. Shipped with it:
+Unit 7 (undo), Unit 8 (as a "First tap places" setting), Unit 11 (as "Carry
+facts between grids"), and contradiction flags for values with no option left.
+- **Verified by:** `deriveMarks` engine tests; `logic-phone` smoke suite.
+
+---
+
 ## Roadmap (not yet built — in recommended order)
 
 Each unit below is deliberately small, independently shippable, and
 carries its own acceptance test. None require a build system.
 
-### Unit 7 — Undo
+### Unit 7 — Undo ✅ (shipped with Unit 16)
 The mark store makes this trivial: push `{key, prev, next}` per user
 action onto an in-memory stack (auto marks are derived, so they replay
 free); an ↺ Undo button in the top bar pops it. Persist the stack in the
@@ -98,7 +110,7 @@ snapshot if cheap, else accept undo-clears-on-reload.
 **Test:** place ✓/✗/hint sequences, undo each, assert store equals the
 pre-action state (headless script); reset/new-game clears the stack.
 
-### Unit 8 — Mark-mode toggle (✗-first input)
+### Unit 8 — Mark-mode toggle (✗-first input) ✅ (shipped with Unit 16)
 ✗ is by far the most common mark but costs two taps. Add a small
 ✓/✗ segmented toggle above the board (persisted in `cfg.markMode`):
 in ✗ mode a tap cycles blank→✗→blank, ✓ via the ✓ mode. Default stays
@@ -121,7 +133,7 @@ value ✗-ed, and ✓-chains that conflict through a third category (reuse
 report the contradiction cell). Keep it behind the existing Scan button.
 **Test:** engine-level unit with hand-built contradictory mark sets.
 
-### Unit 11 — Transitive auto-elimination (triangular layout parity)
+### Unit 11 — Transitive auto-elimination (triangular layout parity) ✅ (shipped with Unit 16)
 In the triangular layout, ✓ marks don't propagate across the
 attr×attr matrices (A=B and B=C doesn't auto-fill A=C). Compute the
 derived closure with the tier-1/2 rules of the deduction session,

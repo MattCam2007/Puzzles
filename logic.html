@@ -41,7 +41,7 @@
 </div>
 
 <div class="board-top-bar">
-  <div class="board-top-left">
+  <div class="board-top-left" id="gameControls">
     <button class="btn accent" id="newGameBtn">New Game</button>
     <select class="difficulty-select" id="difficultySelect">
       <option value="easy">Easy</option>
@@ -50,18 +50,21 @@
       <option value="expert">Expert</option>
     </select>
   </div>
-  <div class="board-top-right">
-    <button class="btn-top" id="checkBtn">👁 Check</button>
-    <button class="btn-top" id="contraBtn">⚠️ Scan</button>
-    <button class="btn-top" id="hintBtn">💡 Hint</button>
-    <button class="btn-top" id="resetBtn">↺ Reset</button>
+  <div class="board-top-right" id="toolButtons">
+    <button class="btn-top" id="undoBtn" disabled><span class="ti">↶</span> <span class="tl">Undo</span></button>
+    <button class="btn-top" id="checkBtn"><span class="ti">👁</span> <span class="tl">Check</span></button>
+    <button class="btn-top" id="contraBtn"><span class="ti">⚠️</span> <span class="tl">Scan</span></button>
+    <button class="btn-top" id="hintBtn"><span class="ti">💡</span> <span class="tl">Hint</span></button>
+    <button class="btn-top" id="resetBtn"><span class="ti">↺</span> <span class="tl">Reset</span></button>
+    <button class="btn-top" id="storyBtn" hidden><span class="ti">📖</span> <span class="tl">Story</span></button>
   </div>
 </div>
 
 <!-- STATUS LINE — feedback for the Check / Scan / Hint buttons above it -->
 <div class="status-line" id="statusLine"></div>
 
-<!-- STORY PANEL (shown only when a story pack is active) -->
+<!-- STORY PANEL (shown only when a story pack is active; in the focus
+     layout it is a sheet opened by the Story button) -->
 <div class="story-panel" id="storyPanel" style="display:none">
   <div class="story-head">
     <span class="story-label">Story</span>
@@ -70,6 +73,7 @@
   <p class="story-premise" id="storyPremise"></p>
   <p class="story-question" id="storyQuestion"></p>
   <div class="cast-list" id="castList" style="display:none"></div>
+  <button class="btn accent story-close" id="storyClose">Back to the grid</button>
 </div>
 
 <!-- BOARD — before the clues: on phones it pins to the top of the screen
@@ -81,10 +85,17 @@
   </div>
 </div>
 
+<!-- FOCUS RAIL — map of the whole puzzle; logic.js moves #toolButtons in
+     here for the focus layout. Hidden in the full-board layouts. -->
+<div class="focus-rail" id="focusRail">
+  <div class="focus-map" id="focusMap"></div>
+</div>
+
 <!-- CLUES -->
 <div class="clues-panel" id="cluesPanel">
   <div class="clues-head">
     <span class="clues-label">Clues</span>
+    <button class="btn-top" id="hereBtn" style="display:none" title="Only clues about what is on the board">Related</button>
     <button class="btn-top" id="filterBtn">Filter</button>
   </div>
   <div class="clue-filter" id="clueFilter" style="display:none"></div>
@@ -157,12 +168,23 @@
     <div class="setting-row">
       <div class="setting-info">
         <div class="setting-name">Grid style</div>
-        <div class="setting-desc">Entity rows is compact and mobile-friendly. Classic grid is the traditional logic-puzzle matrix — wider, best on a big screen.</div>
+        <div class="setting-desc">Focus shows one grid at a time, big enough to tap, with a map of the rest. Entity rows shows people only. Classic is the full traditional matrix — best on a big screen. Phones and larger screens remember their own choice.</div>
       </div>
     </div>
     <div class="seg-control" id="layoutSeg">
+      <button class="seg-btn" data-layout="focus">Focus</button>
       <button class="seg-btn" data-layout="entity">Entity rows</button>
-      <button class="seg-btn" data-layout="triangular">Classic grid</button>
+      <button class="seg-btn" data-layout="triangular">Classic</button>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">First tap places</div>
+        <div class="setting-desc">Tap again for the other mark, and once more to clear.</div>
+      </div>
+    </div>
+    <div class="seg-control" id="firstTapSeg">
+      <button class="seg-btn" data-first="yes">✓ Match</button>
+      <button class="seg-btn" data-first="no">✗ Rule out</button>
     </div>
   </div>
 
@@ -176,6 +198,17 @@
       </div>
       <label class="toggle">
         <input type="checkbox" id="togAutoElim" checked>
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Carry facts between grids</div>
+        <div class="setting-desc">Once two things are matched, whatever you know about one is filled in for the other. Needs Auto-eliminate.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togCarry" checked>
         <span class="toggle-slider"></span>
       </label>
     </div>

@@ -9,9 +9,12 @@
 /* ── SETTINGS STATE (persisted) ── */
 const DEFAULTS = {
   difficulty:              'easy',
-  boardLayout:             'entity',   // 'entity' | 'triangular'
+  boardLayout:             'entity',   // wide screens: 'focus' | 'entity' | 'triangular'
+  phoneLayout:             'focus',    // phones: same choices, remembered separately
   packId:                  null,       // null = random pools, or 'theme:pack-name'
   autoElim:                true,
+  carry:                   true,       // share facts between matched values (needs autoElim)
+  firstTap:                'yes',      // 'yes' | 'no' — which mark the first tap places
   highlightContradictions: true,
   showClueFilter:          true,
   requireNoWrong:          false,
@@ -23,11 +26,18 @@ const ANCHOR = LogicEngine.ANCHOR;
 
 /* ── GAME STATE ── */
 let PUZZLE = null;       // { entities, attrCats, allCats, sol, solIndex, clues }
-let marks = {};          // pairKey -> 1(yes) | 2(no) | 3(auto)  (blank = absent)
+let marks = {};          // pairKey -> 1(yes) | 2(no) | 3(auto no) | 4(auto yes)  (blank = absent)
 let badSet = new Set();  // pairKeys currently flagged as contradictions
 let hintsUsed = 0;
 let seconds = 0, timerInterval = null;
 let solved = false;
+let conflictKeys = [];   // player ✗ marks that a chain of ✓ contradicts
+let undoStack = [];      // earlier player marks (in memory only)
+/* What the focus layout shows. Indices are into PUZZLE.allCats:
+   { kind:'pair', i, j }  one grid, categories i (rows) × j (columns), i < j
+   { kind:'item', c, v }  one value against every other category */
+let view = { kind: 'pair', i: 0, j: 1 };
+let hereOnly = false;    // focus layout: list only clues about the current view
 let activeFilter = null, highlightedClue = null, filterVisible = false;
 
 /* ═══════════════════════════════════════════
@@ -52,10 +62,8 @@ function setMark(cA, vA, cB, vB, s) {
   const k = pairKey(cA, vA, cB, vB);
   if (s === 0) delete marks[k]; else marks[k] = s;
 }
-function catValues(name) {
-  if (name === ANCHOR) return PUZZLE.entities;
-  return PUZZLE.attrCats.find(c => c.name === name).values;
-}
+function isYes(m) { return m === 1 || m === 4; }
+function catIndex(name) { return PUZZLE.allCats.findIndex(c => c.name === name); }
 
 function low(s) { return s.toLowerCase(); }
 
@@ -89,37 +97,62 @@ function generatePuzzle(diffKey) {
 
 /* ═══════════════════════════════════════════
    INTERACTION — cell cycling + auto-elimination
-   Auto marks (state 3) are DERIVED: after any change they are wiped and
-   recomputed from the current ✓ set. Removing or moving a ✓ therefore
-   retracts the eliminations it caused (previously they lingered forever).
+   Auto marks (states 3 and 4) are DERIVED: after any change they are wiped
+   and recomputed from the player's own marks, so removing or moving a mark
+   retracts everything it caused.
 ═══════════════════════════════════════════ */
-function autoEliminate(cA, vA, cB, vB) {
-  catValues(cA).forEach(a => { if (a !== vA && getMark(cA, a, cB, vB) === 0) setMark(cA, a, cB, vB, 3); });
-  catValues(cB).forEach(b => { if (b !== vB && getMark(cA, vA, cB, b) === 0) setMark(cA, vA, cB, b, 3); });
+function recomputeAutoMarks() {
+  for (const k of Object.keys(marks)) if (marks[k] > 2) delete marks[k];
+  conflictKeys = [];
+  if (!cfg.autoElim) return;
+  const cats = PUZZLE.allCats;
+  const user = Object.keys(marks).map(k => {
+    const { cA, vA, cB, vB } = parsePairKey(k);
+    const i = catIndex(cA), j = catIndex(cB);
+    return { i, a: cats[i].values.indexOf(vA), j, b: cats[j].values.indexOf(vB), s: marks[k] };
+  });
+  const keyOf = m => pairKey(cats[m.i].name, cats[m.i].values[m.a], cats[m.j].name, cats[m.j].values[m.b]);
+  const out = LogicEngine.deriveMarks(cats, user, { carry: cfg.carry });
+  out.derived.forEach(m => { marks[keyOf(m)] = m.s === 1 ? 4 : 3; });
+  conflictKeys = out.conflicts.map(keyOf);
 }
 
-function recomputeAutoMarks() {
-  for (const k of Object.keys(marks)) if (marks[k] === 3) delete marks[k];
-  if (!cfg.autoElim) return;
-  const yes = Object.keys(marks).filter(k => marks[k] === 1);
-  for (const k of yes) {
-    const { cA, vA, cB, vB } = parsePairKey(k);
-    autoEliminate(cA, vA, cB, vB);
-  }
+/* Everything that must happen after the player's marks change. */
+function marksChanged() {
+  recomputeAutoMarks();
+  if (cfg.highlightContradictions) scanContradictions(false); else badSet = new Set();
+  renderGrid();
+  if (hereOnly || activeFilter) renderClues();   // filters read the marks
+  saveGameState();
+  checkWin();
 }
 
 function cycleCell(cA, vA, cB, vB) {
   if (solved) return;
   const cur = getMark(cA, vA, cB, vB);
-  // blank → ✓ → ✗ → blank; tapping an auto · solidifies it into a user ✗
-  const next = cur === 0 ? 1 : cur === 1 ? 2 : cur === 3 ? 2 : 0;
-  setMark(cA, vA, cB, vB, next);
-  recomputeAutoMarks();
-  if (cfg.highlightContradictions) scanContradictions(false);
-  renderGrid();
-  saveGameState();
-  checkWin();
+  // blank → ✓ → ✗ → blank (or ✗ first, by setting); tapping an auto mark
+  // makes it the player's own
+  const cycle = cfg.firstTap === 'no' ? { 0: 2, 2: 1, 1: 0 } : { 0: 1, 1: 2, 2: 0 };
+  pushUndo();
+  setMark(cA, vA, cB, vB, cur === 3 ? 2 : cur === 4 ? 1 : cycle[cur]);
+  marksChanged();
 }
+
+function pushUndo() {
+  const own = {};
+  for (const k of Object.keys(marks)) if (marks[k] <= 2) own[k] = marks[k];
+  undoStack.push(own);
+  if (undoStack.length > 200) undoStack.shift();
+  syncUndo();
+}
+function undo() {
+  if (solved || !undoStack.length) return;
+  marks = undoStack.pop();
+  syncUndo();
+  marksChanged();
+}
+function clearUndo() { undoStack = []; syncUndo(); }
+function syncUndo() { $('#undoBtn').disabled = !undoStack.length; }
 
 /* ═══════════════════════════════════════════
    CONTRADICTIONS / CHECK / HINT
@@ -128,21 +161,32 @@ function scanContradictions(report) {
   badSet = new Set();
   const issues = [];
   const cats = PUZZLE.allCats;
+  conflictKeys.forEach(k => {
+    const { vA, vB } = parsePairKey(k);
+    badSet.add(k);
+    issues.push(`${vA} and ${vB} are crossed out but linked by your ✓ marks`);
+  });
   for (let i = 0; i < cats.length; i++) for (let j = i + 1; j < cats.length; j++) {
     const A = cats[i], B = cats[j];
     // each A-value may point to at most one B-value
     A.values.forEach(a => {
-      const yes = B.values.filter(b => getMark(A.name, a, B.name, b) === 1);
+      const yes = B.values.filter(b => isYes(getMark(A.name, a, B.name, b)));
       if (yes.length > 1) {
         yes.forEach(b => badSet.add(pairKey(A.name, a, B.name, b)));
         issues.push(`${a} is matched to two ${low(B.name)} values`);
+      } else if (!yes.length && B.values.every(b => getMark(A.name, a, B.name, b))) {
+        B.values.forEach(b => badSet.add(pairKey(A.name, a, B.name, b)));
+        issues.push(`${a} has no ${low(B.name)} left`);
       }
     });
     B.values.forEach(b => {
-      const yes = A.values.filter(a => getMark(A.name, a, B.name, b) === 1);
+      const yes = A.values.filter(a => isYes(getMark(A.name, a, B.name, b)));
       if (yes.length > 1) {
         yes.forEach(a => badSet.add(pairKey(A.name, a, B.name, b)));
         issues.push(`${b} is matched to two ${low(A.name)} values`);
+      } else if (!yes.length && A.values.every(a => getMark(A.name, a, B.name, b))) {
+        A.values.forEach(a => badSet.add(pairKey(A.name, a, B.name, b)));
+        issues.push(`${b} has no ${low(A.name)} left`);
       }
     });
   }
@@ -160,9 +204,9 @@ function checkProgress() {
   PUZZLE.entities.forEach((name, i) => {
     PUZZLE.attrCats.forEach(cat => {
       const cv = PUZZLE.sol[cat.name][i];
-      if (getMark(ANCHOR, name, cat.name, cv) === 1) correct++;
+      if (isYes(getMark(ANCHOR, name, cat.name, cv))) correct++;
       cat.values.forEach(v => {
-        if (v !== cv && getMark(ANCHOR, name, cat.name, v) === 1) wrong++;
+        if (v !== cv && isYes(getMark(ANCHOR, name, cat.name, v))) wrong++;
       });
     });
   });
@@ -176,31 +220,31 @@ function giveHint() {
   PUZZLE.entities.forEach((name, i) => {
     PUZZLE.attrCats.forEach(cat => {
       const cv = PUZZLE.sol[cat.name][i];
-      if (getMark(ANCHOR, name, cat.name, cv) !== 1) open.push({ name, cat: cat.name, val: cv });
+      if (!isYes(getMark(ANCHOR, name, cat.name, cv))) open.push({ name, cat: cat.name, val: cv });
     });
   });
   if (!open.length) { showStatus('Already fully solved!', 'ok'); return; }
   const h = open[Math.floor(Math.random() * open.length)];
+  pushUndo();
   setMark(ANCHOR, h.name, h.cat, h.val, 1);
-  recomputeAutoMarks();
   hintsUsed++;
   $('#hintCount').textContent = hintsUsed;
-  if (cfg.highlightContradictions) scanContradictions(false);
-  renderGrid();
+  view = { kind: 'pair', i: 0, j: catIndex(h.cat) };   // show where the hint landed
   showStatus(`Hint: ${h.name}'s ${low(h.cat)} is ${h.val}.`, 'info');
-  saveGameState();
-  checkWin();
+  marksChanged();
 }
 
 function resetGrid() {
   const wasSolved = solved;
-  marks = {}; badSet = new Set(); solved = false;
+  if (wasSolved) clearUndo(); else pushUndo();   // a mis-tapped Reset is undoable
+  marks = {}; badSet = new Set(); conflictKeys = []; solved = false;
   $('#statusLine').className = 'status-line';
   if (wasSolved) {   // resetting a finished board restarts the clock
     clearInterval(timerInterval);
     timerInterval = setInterval(tickTimer, 1000);
   }
   renderGrid();
+  if (hereOnly || activeFilter) renderClues();
   saveGameState();
 }
 
@@ -211,7 +255,7 @@ function checkWin() {
   for (let i = 0; i < PUZZLE.entities.length; i++) {
     const name = PUZZLE.entities[i];
     for (const cat of PUZZLE.attrCats) {
-      if (getMark(ANCHOR, name, cat.name, PUZZLE.sol[cat.name][i]) !== 1) return;
+      if (!isYes(getMark(ANCHOR, name, cat.name, PUZZLE.sol[cat.name][i]))) return;
     }
   }
   if (cfg.requireNoWrong) {
@@ -220,7 +264,7 @@ function checkWin() {
       for (const cat of PUZZLE.attrCats) {
         const cv = PUZZLE.sol[cat.name][i];
         for (const v of cat.values) {
-          if (v !== cv && getMark(ANCHOR, name, cat.name, v) === 1) return;
+          if (v !== cv && isYes(getMark(ANCHOR, name, cat.name, v))) return;
         }
       }
     }
@@ -277,17 +321,21 @@ function cellClass(state, key) {
   if (state === 1) cls += ' cell-yes';
   else if (state === 2) cls += ' cell-no';
   else if (state === 3) cls += ' cell-auto';
+  else if (state === 4) cls += ' cell-yes cell-auto-yes';
   if (badSet.has(key)) cls += ' bad';
   return cls;
 }
 function cellGlyph(state) {
-  return state === 1 ? '✓' : state === 2 ? '✗' : state === 3 ? '·' : '';
+  return isYes(state) ? '✓' : state === 2 ? '✗' : state === 3 ? '·' : '';
 }
-function cellTd(cA, vA, cB, vB) {
+function cellTd(cA, vA, cB, vB, label) {
   const s = getMark(cA, vA, cB, vB);
   const key = pairKey(cA, vA, cB, vB);
-  return `<td class="${cellClass(s, key)}" data-ca="${esc(cA)}" data-va="${esc(vA)}" ` +
-         `data-cb="${esc(cB)}" data-vb="${esc(vB)}">${cellGlyph(s)}</td>`;
+  const target = clueTarget && clueTarget.key === key ? ' clue-target' : '';
+  const text = label ? `<span class="cell-label">${esc(label)}</span><span class="cell-mark">${cellGlyph(s)}</span>`
+                     : cellGlyph(s);
+  return `<td class="${cellClass(s, key)}${target}" data-ca="${esc(cA)}" data-va="${esc(vA)}" ` +
+         `data-cb="${esc(cB)}" data-vb="${esc(vB)}">${text}</td>`;
 }
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -299,10 +347,10 @@ function renderEntityGrid() {
   let h = '<table class="logic-grid"><thead><tr><th class="corner"></th>';
   cats.forEach(cat => { h += `<th class="cat-header" colspan="${cat.values.length}">${esc(cat.name)}</th>`; });
   h += '</tr><tr><th class="corner"></th>';
-  cats.forEach(cat => cat.values.forEach(v => { h += `<th class="val-header"><span>${esc(v)}</span></th>`; }));
+  cats.forEach(cat => cat.values.forEach(v => { h += `<th class="val-header${hot(cat.name, v)}"><span>${esc(v)}</span></th>`; }));
   h += '</tr></thead><tbody>';
   PUZZLE.entities.forEach(name => {
-    h += `<tr><th class="row-header">${esc(name)}</th>`;
+    h += `<tr><th class="row-header${hot(ANCHOR, name)}">${esc(name)}</th>`;
     cats.forEach(cat => cat.values.forEach(v => { h += cellTd(ANCHOR, name, cat.name, v); }));
     h += '</tr>';
   });
@@ -319,7 +367,7 @@ function renderTriangularGrid() {
   let h = '<table class="logic-grid triangular"><thead><tr><th class="spacer"></th><th class="spacer"></th>';
   colCats.forEach(cat => { h += `<th class="cat-header" colspan="${cat.values.length}">${esc(cat.name)}</th>`; });
   h += '</tr><tr><th class="spacer"></th><th class="spacer"></th>';
-  colCats.forEach(cat => cat.values.forEach(v => { h += `<th class="val-header"><span>${esc(v)}</span></th>`; }));
+  colCats.forEach(cat => cat.values.forEach(v => { h += `<th class="val-header${hot(cat.name, v)}"><span>${esc(v)}</span></th>`; }));
   h += '</tr></thead><tbody>';
 
   rowCats.forEach((rowCat, ridx) => {
@@ -327,7 +375,7 @@ function renderTriangularGrid() {
     rowCat.values.forEach((rv, k) => {
       h += '<tr>';
       if (k === 0) h += `<th class="cat-header rowcat-label" rowspan="${rowCat.values.length}">${esc(rowCat.name)}</th>`;
-      h += `<th class="row-header">${esc(rv)}</th>`;
+      h += `<th class="row-header${hot(rowCat.name, rv)}">${esc(rv)}</th>`;
       colCats.forEach((colCat, c) => {
         if (c < r) colCat.values.forEach(cv => { h += cellTd(rowCat.name, rv, colCat.name, cv); });
         else h += `<td class="spacer" colspan="${colCat.values.length}"></td>`;
@@ -339,47 +387,205 @@ function renderTriangularGrid() {
   return h;
 }
 
+/* ── focus layout ──
+   A clue only ever talks about one pair of categories, so on a phone the
+   board shows just that one grid, big enough to read and tap. The map
+   (renderMap) is the whole puzzle in miniature and moves between grids. */
+
+/* The clue the player has selected, resolved to what it points at:
+   its grid (i, j), the values it names, and — unless it is an ordering
+   clue — the single cell it is about. */
+let clueTarget = null;
+function resolveClueTarget() {
+  const c = highlightedClue === null ? null : PUZZLE.clues[highlightedClue];
+  if (!c) { clueTarget = null; return; }
+  const refs = clueItems(c);
+  const i = catIndex(refs[0][0]);
+  const j = catIndex(c.type === 'comparative' ? c.ordCat : refs[1][0]);
+  clueTarget = {
+    i: Math.min(i, j), j: Math.max(i, j),
+    items: new Set(refs.map(([cat, v]) => cat + KEY_US + v)),
+    key: c.type === 'comparative' ? null : pairKey(...refs[0], ...refs[1]),
+  };
+}
+function hot(cat, v) {
+  return clueTarget && clueTarget.items.has(cat + KEY_US + v) ? ' hot' : '';
+}
+
+/* Values already matched to this one, in category order. */
+function matchesOf(cat, v, skipCat) {
+  const out = [];
+  PUZZLE.allCats.forEach(o => {
+    if (o.name === cat || o.name === skipCat) return;
+    const m = o.values.find(x => isYes(getMark(cat, v, o.name, x)));
+    if (m) out.push(m);
+  });
+  return out;
+}
+
+function itemHeader(cls, cat, v, otherCat) {
+  const known = matchesOf(cat.name, v, otherCat.name);
+  return `<th class="${cls}${hot(cat.name, v)}"><button class="item-btn" data-c="${catIndex(cat.name)}" ` +
+    `data-v="${cat.values.indexOf(v)}" aria-label="${esc(v)}: show in every category">` +
+    `<span class="item-name">${esc(v)}</span>` +
+    (known.length ? `<span class="item-known">${esc(known.join(' · '))}</span>` : '') +
+    `</button></th>`;
+}
+
+function renderFocusGrid() {
+  const cats = PUZZLE.allCats, N = PUZZLE.entities.length;
+  // the widest single word sets the type size, so labels never clip
+  // (m and w are about half as wide again as other letters)
+  const longest = words => Math.max(...words.join(' ').split(/\s+/)
+    .map(w => w.length + (w.match(/[mw]/gi) || []).length * 0.5));
+  if (view.kind === 'item') {
+    const cat = cats[view.c], v = cat.values[view.v];
+    const others = cats.filter(c => c !== cat);
+    const len = longest(others.flatMap(c => c.values));
+    const rlen = longest(others.map(c => c.name));
+    let h = `<table class="logic-grid focus-grid item-view" style="--n:${N};--rows:${others.length};--len:${len};--rlen:${rlen}"><thead><tr>` +
+      `<th class="corner"><button class="focus-back" id="focusBack">‹ Grid</button></th>` +
+      `<th class="item-title" colspan="${N}"><b>${esc(v)}</b> <span>${esc(cat.name)}</span></th></tr></thead><tbody>`;
+    others.forEach(o => {
+      h += `<tr><th class="row-header"><button class="item-btn" data-pair="${catIndex(o.name)}" ` +
+        `aria-label="Open ${esc(cat.name)} by ${esc(o.name)}"><span class="item-name">${esc(o.name)}</span></button></th>`;
+      o.values.forEach(x => { h += cellTd(cat.name, v, o.name, x, x); });
+      h += '</tr>';
+    });
+    return h + '</tbody></table>';
+  }
+  const A = cats[view.i], B = cats[view.j];
+  let h = `<table class="logic-grid focus-grid" style="--n:${N};--rows:${N};--len:${longest(B.values)};--rlen:${longest(A.values)}"><thead><tr>` +
+    `<th class="corner"><span class="corner-col">${esc(B.name)} ▸</span><span class="corner-row">${esc(A.name)} ▾</span></th>`;
+  B.values.forEach(b => { h += itemHeader('col-header', B, b, A); });
+  h += '</tr></thead><tbody>';
+  A.values.forEach(a => {
+    h += `<tr>${itemHeader('row-header', A, a, B)}`;
+    B.values.forEach(b => { h += cellTd(A.name, a, B.name, b); });
+    h += '</tr>';
+  });
+  return h + '</tbody></table>';
+}
+
+/* The whole puzzle in miniature: a staircase of grids with the category
+   names on its diagonal — each name labels the row to its right and the
+   column above it. */
+function renderMap() {
+  const cats = PUZZLE.allCats, C = cats.length, N = PUZZLE.entities.length;
+  const onView = (i, j) => view.kind === 'pair' ? view.i === i && view.j === j : view.c === i || view.c === j;
+  let h = '';
+  for (let i = 0; i < C; i++) for (let j = i; j < C; j++) {
+    const place = `style="grid-area:${i + 1}/${j + 1}"`;
+    if (i === j) {
+      const on = view.kind === 'pair' ? view.i === i || view.j === i : view.c === i;
+      h += `<span class="map-label${on ? ' on' : ''}" ${place} title="${esc(cats[i].name)}">${esc(cats[i].name.slice(0, 3))}</span>`;
+      continue;
+    }
+    let dots = '', done = 0, bad = false;
+    cats[i].values.forEach((a, y) => cats[j].values.forEach((b, x) => {
+      const m = getMark(cats[i].name, a, cats[j].name, b);
+      if (isYes(m)) done++;
+      if (badSet.has(pairKey(cats[i].name, a, cats[j].name, b))) bad = true;
+      if (m) dots += `<rect class="${isYes(m) ? 'y' : 'n'}" x="${x + 0.1}" y="${y + 0.1}" width=".8" height=".8"/>`;
+    }));
+    const cls = (onView(i, j) ? ' on' : '') + (bad ? ' bad' : '') + (done === N ? ' done' : '') +
+      (clueTarget && clueTarget.i === i && clueTarget.j === j ? ' clue' : '');
+    h += `<button class="map-block${cls}" ${place} data-i="${i}" data-j="${j}" ` +
+      `aria-label="${esc(cats[i].name)} by ${esc(cats[j].name)}, ${done} of ${N} matched">` +
+      `<svg viewBox="0 0 ${N} ${N}" aria-hidden="true">${dots}</svg></button>`;
+  }
+  const map = $('#focusMap');
+  map.style.setProperty('--c', C);
+  map.innerHTML = h;
+}
+
+function setView(v) {
+  view = v;
+  renderGrid();
+  if (hereOnly) { renderClues(); $('#cluesList').scrollTop = 0; }
+  saveGameState();
+}
+
+/* ── which layout, and where its controls live ── */
+const phoneMedia = window.matchMedia('(max-width: 700px), (max-height: 500px)');
+function layoutKey() { return phoneMedia.matches ? 'phoneLayout' : 'boardLayout'; }
+function currentLayout() { return cfg[layoutKey()]; }
+
+/* Focus is a fixed, non-scrolling screen: the page chrome folds into one
+   row and the tool buttons sit under the map, near the thumb. */
+function applyLayout() {
+  const focus = currentLayout() === 'focus';
+  const root = document.documentElement;
+  if (root.classList.contains('focus-ui') !== focus) {
+    root.classList.toggle('focus-ui', focus);
+    const start = $('#gameControls'), tools = $('#toolButtons');
+    if (focus) { $('.header').prepend(start); $('#focusRail').append(tools); window.scrollTo(0, 0); }
+    else { $('.board-top-bar').append(start, tools); $('#storyPanel').classList.remove('open'); }
+    if (focus) activeFilter = null; else hereOnly = false;
+    syncFilterControls();
+    if (PUZZLE) renderClues();
+  }
+}
+
 function renderGrid() {
+  const layout = currentLayout();
+  if (layout === 'focus') {
+    // rows of the taller of the two views, so switching never moves the clues
+    document.documentElement.style.setProperty('--rowmax',
+      Math.max(PUZZLE.entities.length, PUZZLE.attrCats.length));
+    $('#board').innerHTML = renderFocusGrid();
+    renderMap();
+    return;
+  }
   const wrap = $('#boardWrap');
   const scrollLeft = wrap.scrollLeft;   // survive the innerHTML swap
-  $('#board').innerHTML = cfg.boardLayout === 'triangular' ? renderTriangularGrid() : renderEntityGrid();
+  $('#board').innerHTML = layout === 'triangular' ? renderTriangularGrid() : renderEntityGrid();
   updateCellSize();
   wrap.scrollLeft = scrollLeft;
 }
 
-/* Category/value pairs a clue talks about (for entity filtering). */
-function clueValueRefs(c) {
+/* The two category/value pairs a clue names. */
+function clueItems(c) {
   if (c.type === 'relational')  return [[c.cat1, c.val1], [c.cat2, c.val2]];
   if (c.type === 'comparative') return [[c.refCat, c.refValA], [c.refCat, c.refValB]];
-  return [];
+  return [[ANCHOR, PUZZLE.entities[c.e]], [c.cat, c.val]];   // positive / negative
+}
+
+/* Does a clue bear on what the focus board is showing? A grid: the clue is
+   about that pair of categories. A value: the clue names it, or something
+   already matched to it. */
+function clueIsHere(c) {
+  const refs = clueItems(c);
+  if (view.kind === 'pair') {
+    const cats = [refs[0][0], c.type === 'comparative' ? c.ordCat : refs[1][0]];
+    return cats.includes(PUZZLE.allCats[view.i].name) && cats.includes(PUZZLE.allCats[view.j].name);
+  }
+  const cat = PUZZLE.allCats[view.c].name, v = PUZZLE.allCats[view.c].values[view.v];
+  return refs.some(([rc, rv]) => (rc === cat && rv === v) || isYes(getMark(cat, v, rc, rv)));
 }
 
 function renderClues() {
   const list = $('#cluesList');
   let clues = PUZZLE.clues.map((c, i) => ({ c, i }));
+  if (hereOnly) clues = clues.filter(({ c }) => clueIsHere(c));
   if (activeFilter) {
     // "about this entity" = names them directly, OR references a value the
     // player has already ✓-linked to them (so linking clues surface too —
     // hard/expert clue sets may contain no name clues at all).
-    const known = new Set();
-    PUZZLE.attrCats.forEach(cat => cat.values.forEach(v => {
-      if (getMark(ANCHOR, activeFilter, cat.name, v) === 1) known.add(cat.name + KEY_US + v);
-    }));
-    clues = clues.filter(({ c }) => {
-      if (c.type === 'positive' || c.type === 'negative') {
-        return PUZZLE.entities[c.e] === activeFilter;
-      }
-      return clueValueRefs(c).some(([cat, v]) => known.has(cat + KEY_US + v));
-    });
+    clues = clues.filter(({ c }) => clueItems(c).some(([cat, v]) =>
+      (cat === ANCHOR && v === activeFilter) || isYes(getMark(ANCHOR, activeFilter, cat, v))));
   }
   if (!clues.length) {
-    list.innerHTML = `<div class="clue-empty">No clues mention ${esc(activeFilter)} yet — ` +
-      `mark one of their attributes ✓ and the linking clues will show up here.</div>`;
+    list.innerHTML = '<div class="clue-empty">' + (hereOnly
+      ? 'No clue is directly about this one — fill it in from what the other grids tell you.'
+      : `No clues mention ${esc(activeFilter)} yet — mark one of their attributes ✓ and the linking clues will show up here.`) +
+      '</div>';
     return;
   }
   list.innerHTML = clues.map(({ c, i }) =>
     `<div class="clue-item${highlightedClue === i ? ' highlighted' : ''}${usedClues.has(i) ? ' used' : ''}" data-clue="${i}">` +
-    `<span class="clue-num">${i + 1}.</span>${esc(c.text)}</div>`).join('');
+    `<span class="clue-text"><span class="clue-num">${i + 1}.</span>${esc(c.text)}</span>` +
+    `<button class="clue-done" aria-label="Mark clue ${i + 1} as used" aria-pressed="${usedClues.has(i)}">✓</button></div>`).join('');
 }
 
 function renderFilter() {
@@ -394,21 +600,36 @@ function renderFilter() {
 let usedClues = new Set();
 
 function renderAll() {
-  $('#filterBtn').style.display = cfg.showClueFilter ? '' : 'none';
-  if (!cfg.showClueFilter) { filterVisible = false; $('#clueFilter').style.display = 'none'; }
+  applyLayout();
+  if (!cfg.showClueFilter) { filterVisible = false; activeFilter = null; hereOnly = false; }
+  syncFilterControls();
   renderFilter();
   renderClues();
   renderGrid();
   renderStory();
 }
 
+/* Focus filters by what is on the board; the full layouts by person. */
+function syncFilterControls() {
+  const focus = currentLayout() === 'focus';
+  $('#filterBtn').style.display = cfg.showClueFilter && !focus ? '' : 'none';
+  $('#filterBtn').textContent = filterVisible ? 'Hide' : 'Filter';
+  $('#clueFilter').style.display = filterVisible && !focus ? 'flex' : 'none';
+  $('#hereBtn').style.display = cfg.showClueFilter && focus ? '' : 'none';
+  $('#hereBtn').classList.toggle('active', hereOnly);
+  $('#hereBtn').setAttribute('aria-pressed', hereOnly);
+}
+
 function renderStory() {
   const panel = $('#storyPanel');
   if (!PUZZLE || !PUZZLE.packId || !LOGIC_PACKS[PUZZLE.packId]) {
     panel.style.display = 'none';
+    panel.classList.remove('open');
+    $('#storyBtn').hidden = true;
     return;
   }
   panel.style.display = '';
+  $('#storyBtn').hidden = false;
   const pack = LOGIC_PACKS[PUZZLE.packId];
   const story = PUZZLE.story || { premise: (pack.premises && pack.premises[0]) || pack.premise || '', asides: {} };
   $('#storyPremise').textContent = LogicEngine.fillStoryTokens(story.premise, PUZZLE.entities);
@@ -423,10 +644,13 @@ function renderStory() {
   $('#castBtn').textContent = 'Cast';
 }
 
+let statusTimer = null;
 function showStatus(msg, type) {
   const b = $('#statusLine');
   b.textContent = msg;
   b.className = 'status-line show ' + type;
+  clearTimeout(statusTimer);   // in focus it floats over the clues, so it leaves by itself
+  if (currentLayout() === 'focus') statusTimer = setTimeout(() => { b.className = 'status-line'; }, 6000);
 }
 
 /* ── responsive cell sizing ──
@@ -437,10 +661,10 @@ function showStatus(msg, type) {
    On touch screens the floor is 24px — an 18px tap target is a misclick
    machine — so mid/high tiers pan a little instead of shrinking. */
 function updateCellSize() {
-  if (!PUZZLE) return;
+  if (!PUZZLE || currentLayout() === 'focus') return;   // focus is sized in CSS
   const N = PUZZLE.entities.length, C = PUZZLE.attrCats.length;
   const valueCols = C * N;                       // same column count in both layouts
-  const isTri = cfg.boardLayout === 'triangular';
+  const isTri = currentLayout() === 'triangular';
   const headerPx = isTri ? 104 : 84;             // left header columns + padding
   const bodyPad = window.innerWidth <= 560 ? 16 : 28;
   const vw = Math.min(document.documentElement.clientWidth || window.innerWidth || 360, 660);
@@ -480,8 +704,9 @@ function startGame() {
   PUZZLE = p;
 
   solved = false;
-  marks = {}; badSet = new Set(); usedClues = new Set();
-  hintsUsed = 0; activeFilter = null; highlightedClue = null; filterVisible = false;
+  marks = {}; badSet = new Set(); conflictKeys = []; usedClues = new Set();
+  view = { kind: 'pair', i: 0, j: 1 }; hereOnly = false; clearUndo();
+  hintsUsed = 0; activeFilter = null; highlightedClue = null; filterVisible = false; clueTarget = null;
   seconds = 0;
   clearInterval(timerInterval);
   timerInterval = setInterval(tickTimer, 1000);
@@ -491,11 +716,11 @@ function startGame() {
   const best = loadJSON('logic-best', {});
   $('#bestTime').textContent = best[cfg.difficulty] != null ? formatTime(best[cfg.difficulty]) : '—';
   $('#statusLine').className = 'status-line';
-  $('#clueFilter').style.display = 'none';
-  $('#filterBtn').textContent = 'Filter';
   $('#overlay').classList.remove('show');
 
   renderAll();
+  $('#cluesList').scrollTop = 0;
+  if (PUZZLE.packId) $('#storyPanel').classList.add('open');   // focus: a new case opens with its story
   saveGameState();
 }
 
@@ -519,6 +744,14 @@ document.addEventListener('visibilitychange', () => {
    EVENT WIRING
 ═══════════════════════════════════════════ */
 $('#board').addEventListener('click', e => {
+  if (e.target.closest('.focus-back')) { setView(view.from || { kind: 'pair', i: 0, j: Math.max(1, view.c) }); return; }
+  const btn = e.target.closest('.item-btn');
+  if (btn && btn.dataset.pair) {
+    const a = view.c, b = +btn.dataset.pair;
+    setView({ kind: 'pair', i: Math.min(a, b), j: Math.max(a, b) });
+    return;
+  }
+  if (btn) { setView({ kind: 'item', c: +btn.dataset.c, v: +btn.dataset.v, from: view }); return; }
   const td = e.target.closest('td.cell');
   if (!td) return;
   cycleCell(td.dataset.ca, td.dataset.va, td.dataset.cb, td.dataset.vb);
@@ -528,12 +761,38 @@ $('#cluesList').addEventListener('click', e => {
   const item = e.target.closest('.clue-item');
   if (!item) return;
   const i = +item.dataset.clue;
-  if (highlightedClue !== i && !usedClues.has(i)) { highlightedClue = i; }
-  else if (highlightedClue === i) { highlightedClue = null; usedClues.add(i); }
-  else { usedClues.delete(i); highlightedClue = i; }
+  if (e.target.closest('.clue-done')) {
+    if (usedClues.has(i)) usedClues.delete(i);
+    else { usedClues.add(i); if (highlightedClue === i) highlightedClue = null; }
+    resolveClueTarget();
+  } else {
+    const focus = currentLayout() === 'focus';
+    const showing = !focus || (view.kind === 'pair' && clueTarget && clueTarget.i === view.i && clueTarget.j === view.j);
+    // tapping the selected clue clears it — unless its grid is off screen,
+    // in which case the tap means "take me back there"
+    highlightedClue = highlightedClue === i && showing ? null : i;
+    resolveClueTarget();
+    if (focus && clueTarget) view = { kind: 'pair', i: clueTarget.i, j: clueTarget.j };
+  }
   renderClues();
+  renderGrid();
   saveGameState();
 });
+
+$('#focusMap').addEventListener('click', e => {
+  const b = e.target.closest('.map-block');
+  if (b) setView({ kind: 'pair', i: +b.dataset.i, j: +b.dataset.j });
+});
+$('#hereBtn').addEventListener('click', () => {
+  hereOnly = !hereOnly;
+  syncFilterControls();
+  renderClues();
+  $('#cluesList').scrollTop = 0;
+});
+$('#undoBtn').addEventListener('click', undo);
+$('#storyBtn').addEventListener('click', () => $('#storyPanel').classList.toggle('open'));
+$('#storyClose').addEventListener('click', () => $('#storyPanel').classList.remove('open'));
+$('#statusLine').addEventListener('click', () => { $('#statusLine').className = 'status-line'; });
 
 $('#clueFilter').addEventListener('click', e => {
   const pill = e.target.closest('.filter-pill');
@@ -545,8 +804,7 @@ $('#clueFilter').addEventListener('click', e => {
 
 $('#filterBtn').addEventListener('click', () => {
   filterVisible = !filterVisible;
-  $('#clueFilter').style.display = filterVisible ? 'flex' : 'none';
-  $('#filterBtn').textContent = filterVisible ? 'Hide' : 'Filter';
+  syncFilterControls();
 });
 
 $('#newGameBtn').addEventListener('click', startGame);
@@ -583,12 +841,9 @@ function onToggle(id, key, extra) {
     if (extra) extra();
   });
 }
-onToggle('togAutoElim', 'autoElim', () => {
-  // auto marks are derived from the ✓ set — apply/retract them immediately
-  recomputeAutoMarks();
-  renderGrid();
-  saveGameState();
-});
+// auto marks are derived from the player's own — apply/retract immediately
+onToggle('togAutoElim', 'autoElim', () => { syncSettingsUI(); if (!solved) marksChanged(); });
+onToggle('togCarry', 'carry', () => { if (!solved) marksChanged(); });
 onToggle('togContra', 'highlightContradictions', () => {
   if (!cfg.highlightContradictions) badSet = new Set();
   else scanContradictions(false);
@@ -600,10 +855,18 @@ onToggle('togNoWrong', 'requireNoWrong', () => { if (!solved) checkWin(); });
 /* board-layout segmented control */
 $$('#layoutSeg .seg-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    cfg.boardLayout = btn.dataset.layout;
+    cfg[layoutKey()] = btn.dataset.layout;
     saveCfg();
     syncSettingsUI();
+    applyLayout();
     renderGrid();  // re-render only — marks survive (shared cell model)
+  });
+});
+$$('#firstTapSeg .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    cfg.firstTap = btn.dataset.first;
+    saveCfg();
+    syncSettingsUI();
   });
 });
 
@@ -613,10 +876,13 @@ function applySettingsToUI() {
 
 function syncSettingsUI() {
   $('#togAutoElim').checked = cfg.autoElim;
+  $('#togCarry').checked = cfg.carry && cfg.autoElim;
+  $('#togCarry').disabled = !cfg.autoElim;
   $('#togContra').checked = cfg.highlightContradictions;
   $('#togClueFilter').checked = cfg.showClueFilter;
   $('#togNoWrong').checked = cfg.requireNoWrong;
-  $$('#layoutSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.layout === cfg.boardLayout));
+  $$('#layoutSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.layout === currentLayout()));
+  $$('#firstTapSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.first === cfg.firstTap));
   syncPackPicker();
 }
 
@@ -664,10 +930,18 @@ function saveGameState() {
     marks,
     usedClues: [...usedClues],
     highlightedClue,
+    view,
     hintsUsed,
     seconds,
     solved,
   }, 2);
+}
+
+function restoredView(v) {
+  const cats = PUZZLE.allCats;
+  if (v && v.kind === 'item' && cats[v.c] && cats[v.c].values[v.v]) return v;
+  if (v && v.kind === 'pair' && v.i < v.j && cats[v.i] && cats[v.j]) return v;
+  return { kind: 'pair', i: 0, j: 1 };
 }
 
 function restoreLogic() {
@@ -702,6 +976,10 @@ function restoreLogic() {
   activeFilter = null; filterVisible = false;
   usedClues = new Set(s.usedClues || []);
   highlightedClue = (typeof s.highlightedClue === 'number') ? s.highlightedClue : null;
+  resolveClueTarget();
+  view = restoredView(s.view);
+  clearUndo();
+  if (!solved) recomputeAutoMarks();
 
   $('#difficultySelect').value = cfg.difficulty;
   $('#hintCount').textContent = hintsUsed;
@@ -716,9 +994,11 @@ function restoreLogic() {
 }
 
 window.addEventListener('resize', updateCellSize);
+phoneMedia.addEventListener('change', () => { applyLayout(); renderGrid(); syncSettingsUI(); });
 $('#boardWrap').addEventListener('scroll', updatePanHint, { passive: true });
 
 /* ── kick off ── */
 initPackPicker();
 applySettingsToUI();
+applyLayout();
 if (!restoreLogic()) startGame();

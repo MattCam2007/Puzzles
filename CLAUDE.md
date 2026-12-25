@@ -421,6 +421,21 @@ pixel size. The pattern, if a future game needs it:
    content: center; align-items: center` centering the actual content as a group.
    The frame is what most acceptance criteria mean by "fills the screen."
 
+### Logic Grid layouts (focus / entity / triangular)
+
+A full logic grid cannot fit a phone at a tappable size, so phones default to the
+**focus** layout: one category pair at a time, a miniature map of every pair, and a
+clue list where tapping a clue opens its grid. Things to know before editing:
+
+- `cfg.phoneLayout` and `cfg.boardLayout` are separate; `currentLayout()` picks one
+  by viewport (`phoneMedia`). Never read either key directly when rendering.
+- `applyLayout()` toggles `html.focus-ui` and **moves** `#gameControls` and
+  `#toolButtons` between the top bar and the focus header/rail.
+- The focus page never scrolls; only `#cluesList` does. `logic-phone` in the smoke
+  suite guards fit, cell size, label clipping and solvability at every tier.
+- Marks 1/2 are the player's; 3/4 (auto ✗/✓) are recomputed by
+  `LogicEngine.deriveMarks`. Test for a match with `isYes(m)`, never `m === 1`.
+
 ### Independent appearance axes
 
 Also demonstrated by Abacus. When a game has more than one visual axis that a

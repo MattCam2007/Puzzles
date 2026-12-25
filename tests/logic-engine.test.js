@@ -255,6 +255,52 @@ section('4. Engine unit checks');
     ], 10) === 0);
 }
 
+/* ═══ 5. player-mark bookkeeping ═══ */
+section('5. deriveMarks');
+{
+  const cats = [
+    { name: 'Name', values: ['A', 'B', 'C'] },
+    { name: 'X', values: ['x1', 'x2', 'x3'] },
+    { name: 'Y', values: ['y1', 'y2', 'y3'] },
+  ];
+  const at = (r, i, a, j, b) => {
+    const m = r.derived.find(d => d.i === i && d.a === a && d.j === j && d.b === b);
+    return m ? m.s : 0;
+  };
+  const yes = (i, a, j, b) => ({ i, a, j, b, s: 1 });
+  const no = (i, a, j, b) => ({ i, a, j, b, s: 2 });
+
+  let r = E.deriveMarks(cats, [yes(0, 0, 1, 0)], { carry: false });
+  check('✓ crosses out its row and column only', r.derived.length === 4 && r.derived.every(d => d.s === 2 && d.i === 0 && d.j === 1));
+  r = E.deriveMarks(cats, [yes(0, 0, 1, 0), yes(1, 0, 2, 1)], { carry: false });
+  check('no carry: A=x1, x1=y2 leaves A×y2 blank', at(r, 0, 0, 2, 1) === 0);
+  r = E.deriveMarks(cats, [yes(0, 0, 1, 0), yes(1, 0, 2, 1)], { carry: true });
+  check('carry: A=x1, x1=y2 ⇒ A=y2', at(r, 0, 0, 2, 1) === 1);
+  check('carry: carried ✓ eliminates too', at(r, 0, 1, 2, 1) === 2 && at(r, 0, 0, 2, 0) === 2);
+  r = E.deriveMarks(cats, [no(0, 0, 1, 0), yes(1, 0, 2, 1)], { carry: true });
+  check('carry: A≠x1, x1=y2 ⇒ A≠y2', at(r, 0, 0, 2, 1) === 2);
+  r = E.deriveMarks(cats, [yes(0, 0, 1, 0), yes(1, 0, 2, 1), no(0, 0, 2, 1)], { carry: true });
+  check('carry: a ✗ against a ✓ chain is a conflict, not overwritten',
+    r.conflicts.length === 1 && at(r, 0, 0, 2, 1) === 0);
+  r = E.deriveMarks(cats, [no(0, 0, 1, 0), no(0, 0, 1, 1)], { carry: true });
+  check('never fills the last cell left', r.derived.length === 0);
+
+  // soundness: true marks can only ever derive true marks
+  for (const d of ['medium', 'hard', 'expert']) for (let t = 0; t < 15; t++) {
+    const p = E.generatePuzzle(d);
+    const ent = (i, a) => p.solIndex[p.allCats[i].name][p.allCats[i].values[a]];
+    const marks = [];
+    p.allCats.forEach((A, i) => p.allCats.forEach((B, j) => {
+      if (j > i) A.values.forEach((_, a) => B.values.forEach((_, b) => {
+        if (Math.random() < 0.25) marks.push({ i, a, j, b, s: ent(i, a) === ent(j, b) ? 1 : 2 });
+      }));
+    }));
+    const out = E.deriveMarks(p.allCats, marks, { carry: true });
+    check(`${d}: derived marks agree with the solution`, !out.conflicts.length &&
+      out.derived.every(m => (ent(m.i, m.a) === ent(m.j, m.b)) === (m.s === 1)));
+  }
+}
+
 /* ═══ summary ═══ */
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`);
 if (failures.length) {
