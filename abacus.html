@@ -42,12 +42,8 @@
 
 <div class="board-top-bar">
   <div class="board-top-left">
-    <button class="btn accent" id="newGameBtn">New Game</button>
-    <select class="difficulty-select" id="modeSelect" title="Game mode">
-      <option value="freestyle">Freestyle</option>
-      <option value="practice" selected>Practice</option>
-      <option value="trial">Time Trial</option>
-    </select>
+    <button class="btn accent" id="newGameBtn">New<span class="wide-only"> Game</span></button>
+    <select class="difficulty-select" id="modeSelect" title="Game mode" aria-label="Game mode"></select>
     <select class="difficulty-select" id="difficultySelect">
       <option value="easy" selected>Easy</option>
       <option value="medium">Medium</option>
@@ -62,29 +58,34 @@
     </div>
   </div>
   <div class="board-top-right">
-    <button class="btn-top" id="guideBtn">📖 Guide</button>
-    <button class="btn-top danger" id="clearBtn">🗑 Clear</button>
+    <button class="btn-top" id="guideBtn" title="Guide and tips" aria-label="Guide and tips">📖<span class="wide-only"> Guide</span></button>
+    <button class="btn-top danger" id="clearBtn" title="Clear the board" aria-label="Clear the board">🗑<span class="wide-only"> Clear</span></button>
   </div>
 </div>
 
 <div class="question-bar" id="questionBar">
-  <div class="question-text" id="questionText"></div>
-  <div class="feedback" id="feedback"></div>
+  <div class="question-main">
+    <div class="question-text" id="questionText"></div>
+    <div class="feedback" id="feedback" aria-live="polite"></div>
+  </div>
+  <div class="readout-row">
+    <div class="correct-flash" id="correctFlash">✓</div>
+    <div class="readout" id="readout" title="The abacus reads">0</div>
+  </div>
 </div>
 
 <div class="board-wrap">
   <div class="board" id="board" data-frame="theme"></div>
-  <div class="readout-row">
-    <div class="readout" id="readout">0</div>
-    <div class="correct-flash" id="correctFlash">✓</div>
-  </div>
 </div>
 
 <div class="action-row" id="actionRow">
+  <button class="action-btn" id="lessonsBtn">🎓 Lessons</button>
+  <button class="action-btn" id="hintBtn">💡 Hint</button>
+  <button class="action-btn" id="redoBtn">↺ Redo step</button>
   <button class="action-btn primary" id="checkBtn">✓ Check</button>
-  <button class="action-btn" id="revealBtn">👁 Reveal</button>
   <button class="action-btn" id="skipBtn">⏭ Skip</button>
 </div>
+<div class="action-row hidden" id="choiceRow"></div>
 
 <!-- SETTINGS PANEL -->
 <div class="settings-backdrop" id="settingsBackdrop"></div>
@@ -143,138 +144,65 @@
   </div>
 
   <div class="settings-section">
-    <div class="settings-section-label">Abacus Style</div>
-    <div class="pick-row" data-abacus-pick="soroban">
-      <span class="pick-icon">🇯🇵</span>Soroban — Japanese, 1×5 + 4×1<span class="pick-check">✓</span>
+    <div class="settings-section-label">Game Mode</div>
+    <div id="modePicks"></div>
+    <div class="ops-setting" id="gameSection">
+      <div class="setting-name">Operations</div>
+      <div class="op-chips" title="Operations in the question mix">
+        <button class="op-chip" data-op="add" title="Addition">+</button>
+        <button class="op-chip" data-op="sub" title="Subtraction">−</button>
+        <button class="op-chip" data-op="mul" title="Multiplication">×</button>
+        <button class="op-chip" data-op="div" title="Division">÷</button>
+      </div>
     </div>
-    <div class="pick-row" data-abacus-pick="suanpan">
-      <span class="pick-icon">🇨🇳</span>Suanpan — Chinese, 2×5 + 5×1<span class="pick-check">✓</span>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Working</div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">What you have to show</div>
+        <div class="setting-desc" id="workingDesc"></div>
+      </div>
     </div>
-    <div class="pick-row" data-abacus-pick="schoty">
-      <span class="pick-icon">🇷🇺</span>Schoty — Russian, 10 beads a wire<span class="pick-check">✓</span>
+    <div class="strike-picker" id="workingPicker">
+      <div class="strike-opt" data-val="numbers">Each number</div>
+      <div class="strike-opt" data-val="digits">Each digit</div>
+      <div class="strike-opt" data-val="answer">Answer only</div>
     </div>
-    <div class="pick-row" data-abacus-pick="roman">
-      <span class="pick-icon">🏛️</span>Roman hand abacus<span class="pick-check">✓</span>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Abacus Type</div>
+    <div id="stylePicks"></div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Rods on the board</div>
+        <div class="setting-desc">Auto shows as many as fit while keeping beads big enough for fingers. Fewer rods means bigger beads.</div>
+      </div>
+    </div>
+    <div class="strike-picker" id="rodsPicker">
+      <div class="strike-opt" data-val="auto">Auto</div>
+      <div class="strike-opt" data-val="5">5</div>
+      <div class="strike-opt" data-val="7">7</div>
+      <div class="strike-opt" data-val="9">9</div>
+      <div class="strike-opt" data-val="13">13</div>
     </div>
   </div>
 
   <div class="settings-section">
     <div class="settings-section-label">Frame Finish</div>
-    <div class="pick-row" data-frame-pick="theme">
-      <span class="pick-icon">🎨</span>Match app theme<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="wood">
-      <span class="pick-icon">🪵</span>Classic wood<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="dark">
-      <span class="pick-icon">🖤</span>Dark lacquer<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="brass">
-      <span class="pick-icon">🥇</span>Antique brass<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="walnut">
-      <span class="pick-icon">🌰</span>Walnut<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="bamboo">
-      <span class="pick-icon">🎍</span>Bamboo<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="rosewood">
-      <span class="pick-icon">🌹</span>Rosewood<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-frame-pick="slate">
-      <span class="pick-icon">🪨</span>Slate<span class="pick-check">✓</span>
-    </div>
+    <div id="framePicks"></div>
   </div>
 
   <div class="settings-section">
     <div class="settings-section-label">Bead Shape</div>
-    <div class="pick-row" data-bead-shape-pick="auto">
-      <span class="pick-icon">✨</span>Style default<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="biconical">
-      <span class="pick-icon">💠</span>Biconical<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="soft-biconical">
-      <span class="pick-icon">🔷</span>Soft biconical<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="oblate">
-      <span class="pick-icon">⬭</span>Oblate<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="sphere">
-      <span class="pick-icon">⚪</span>Sphere<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="barrel">
-      <span class="pick-icon">🛢️</span>Barrel<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="lentil">
-      <span class="pick-icon">🫘</span>Lentil<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="faceted">
-      <span class="pick-icon">💎</span>Faceted<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-shape-pick="pebble">
-      <span class="pick-icon">🪨</span>Pebble<span class="pick-check">✓</span>
-    </div>
+    <div id="shapePicks"></div>
   </div>
 
   <div class="settings-section">
     <div class="settings-section-label">Bead Material</div>
-    <div class="pick-row" data-bead-material-pick="themed">
-      <span class="pick-icon">🎨</span>Match app theme<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="dark-wood">
-      <span class="pick-icon">🟤</span>Dark wood<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="light-wood">
-      <span class="pick-icon">🟠</span>Light wood<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="ivory">
-      <span class="pick-icon">🤍</span>Ivory<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="jade">
-      <span class="pick-icon">🟢</span>Jade<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="brass">
-      <span class="pick-icon">🟡</span>Brass<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="obsidian">
-      <span class="pick-icon">⚫</span>Obsidian<span class="pick-check">✓</span>
-    </div>
-    <div class="pick-row" data-bead-material-pick="amber">
-      <span class="pick-icon">🔶</span>Amber<span class="pick-check">✓</span>
-    </div>
-  </div>
-
-  <div class="settings-section" id="gameSection">
-    <div class="settings-section-label">Game (small screens)</div>
-    <div class="setting-row">
-      <div class="setting-info">
-        <div class="setting-name">Mode &amp; difficulty</div>
-        <div class="setting-desc">Mirrors the top-bar controls — shown here when the screen is too narrow for them.</div>
-      </div>
-    </div>
-    <div class="strike-picker" id="modePicker">
-      <div class="strike-opt" data-val="freestyle">Freestyle</div>
-      <div class="strike-opt active" data-val="practice">Practice</div>
-      <div class="strike-opt" data-val="trial">Time Trial</div>
-    </div>
-    <div class="strike-picker" id="difficultyPicker">
-      <div class="strike-opt active" data-val="easy">Easy</div>
-      <div class="strike-opt" data-val="medium">Medium</div>
-      <div class="strike-opt" data-val="hard">Hard</div>
-      <div class="strike-opt" data-val="expert">Expert</div>
-    </div>
-    <div class="setting-row">
-      <div class="setting-info">
-        <div class="setting-name">Operations</div>
-      </div>
-    </div>
-    <div class="op-chips" id="opChipsSettings" title="Operations in the question mix">
-      <button class="op-chip" data-op="add" title="Addition">+</button>
-      <button class="op-chip" data-op="sub" title="Subtraction">−</button>
-      <button class="op-chip" data-op="mul" title="Multiplication">×</button>
-      <button class="op-chip" data-op="div" title="Division">÷</button>
-    </div>
+    <div id="materialPicks"></div>
   </div>
 
   <div class="settings-section">
@@ -304,14 +232,36 @@
       <div class="strike-opt" data-val="120">2:00</div>
       <div class="strike-opt" data-val="180">3:00</div>
     </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Flash speed</div>
+        <div class="setting-desc">How long each number stays up in Flash mode.</div>
+      </div>
+    </div>
+    <div class="strike-picker" id="flashPicker">
+      <div class="strike-opt" data-val="3000">3s</div>
+      <div class="strike-opt" data-val="2000">2s</div>
+      <div class="strike-opt" data-val="1200">1.2s</div>
+      <div class="strike-opt" data-val="700">0.7s</div>
+    </div>
   </div>
 
   <div class="settings-section">
     <div class="settings-section-label">Options</div>
     <div class="setting-row">
       <div class="setting-info">
+        <div class="setting-name">Coach tips</div>
+        <div class="setting-desc">Explain the next bead move while you practise, such as +4 = +5 − 1.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togCoach">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
         <div class="setting-name">Confirm with a Check button</div>
-        <div class="setting-desc">Off by default: the next question appears automatically the moment the abacus reads the right answer. Turn on to confirm each answer yourself with Check.</div>
+        <div class="setting-desc">Off by default: each step is accepted as soon as the abacus reads the right total. Turn on to confirm every step yourself.</div>
       </div>
       <label class="toggle">
         <input type="checkbox" id="togRequireCheck">
@@ -321,7 +271,7 @@
     <div class="setting-row">
       <div class="setting-info">
         <div class="setting-name">Show value readout</div>
-        <div class="setting-desc">Display the number the abacus currently reads below the board. Freestyle always shows it.</div>
+        <div class="setting-desc">Display the number the abacus currently reads. Freestyle always shows it; Read beads never does.</div>
       </div>
       <label class="toggle">
         <input type="checkbox" id="togReadout" checked>
@@ -368,6 +318,7 @@
     <h2 id="overlayTitle">⏱ Time!</h2>
     <p id="overlayMsg"></p>
     <button class="btn-primary" id="overlayBtn">Play Again</button>
+    <button class="btn overlay-alt hidden" id="overlayAltBtn">All lessons</button>
   </div>
 </div>
 

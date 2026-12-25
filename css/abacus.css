@@ -81,23 +81,30 @@ body {
 }
 .op-chip.active { background: var(--accent-dim); color: var(--accent2); }
 
-/* ── QUESTION BAR ── */
+/* ── QUESTION BAR ──
+   Holds the question, a coaching line and the board readout. Its height is
+   reserved (two feedback lines) so the board below never jumps as the
+   coaching text changes. */
 .question-bar {
   width: 100%; max-width: 980px; flex: none;
   background: var(--surface); border: 1px solid var(--surface3);
-  border-radius: var(--radius); padding: 10px 18px; margin-bottom: 8px;
-  display: flex; align-items: baseline; gap: 16px; flex-wrap: nowrap;
-  overflow: hidden;
+  border-radius: var(--radius); padding: 8px 14px; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 12px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
+.question-main { flex: 1; min-width: 0; }
 .question-text {
-  font-size: 1.7rem; font-weight: 800;
-  font-variant-numeric: tabular-nums; letter-spacing: 0.5px;
-  white-space: nowrap;
+  font-size: 1.6rem; font-weight: 800; line-height: 1.25;
+  font-variant-numeric: tabular-nums; letter-spacing: 0.3px;
 }
+.question-text.long { font-size: 1.15rem; }
+.question-text .num { white-space: nowrap; border-radius: 6px; padding: 0 3px; color: color-mix(in srgb, var(--text) 72%, transparent); }
+.question-text .num.done { color: color-mix(in srgb, var(--success) 60%, var(--text)); }
+.question-text .num.now { color: var(--accent2); background: var(--accent-dim); }
+.question-text .op { color: var(--text-muted); }
 .feedback {
-  font-size: 0.8rem; color: var(--text-muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 0.84rem; line-height: 1.35; min-height: 2.7em;
+  color: color-mix(in srgb, var(--text) 78%, transparent);
 }
 .question-bar.correct {
   border-color: var(--success);
@@ -176,6 +183,15 @@ body {
   --beam-ink: #b8c4c8; --wire: #1a1f22; --frame-grain: 0;
 }
 
+.board[data-frame="maple"] {
+  --frame: #c39a63; --abacus-bg: #ead2a6; --beam: #a87f4a;
+  --beam-ink: #2e1f0c; --wire: #8a6a3f; --frame-grain: 0.3;
+}
+.board[data-frame="jade"] {
+  --frame: #143d30; --abacus-bg: #1f5a46; --beam: #0f2f25;
+  --beam-ink: #bfe6d4; --wire: #0b241c; --frame-grain: 0;
+}
+
 /* bead materials — colour only, orthogonal to bead shape below.
    --bead-alt is the schoty "4/5" marker colour, tuned per material to
    stay legible against --bead. */
@@ -205,6 +221,19 @@ body {
   --bead: #d97a2c; --bead-hi: #f8c878; --bead-lo: #8a4610; --bead-alt: #4a6c8a;
 }
 
+.board[data-bead-material="cherry"] {
+  --bead: #c0283a; --bead-hi: #ff8d8d; --bead-lo: #651020; --bead-alt: #e8dfc8;
+}
+.board[data-bead-material="lapis"] {
+  --bead: #2f62c4; --bead-hi: #9cc0ff; --bead-lo: #17306a; --bead-alt: #e0b23c;
+}
+/* one colour per place, counted from the ones rod */
+.board[data-bead-material="rainbow"] { --bead: #d9574a; --bead-hi: #ffb3a6; --bead-lo: #7d271f; --bead-alt: #ece6d8; }
+.board[data-bead-material="rainbow"] :is(.rod, .srow):nth-last-child(5n+2) { --bead: #e09a2b; --bead-hi: #ffdc96; --bead-lo: #825310; }
+.board[data-bead-material="rainbow"] :is(.rod, .srow):nth-last-child(5n+3) { --bead: #4ea35a; --bead-hi: #b0e6b4; --bead-lo: #245c2d; }
+.board[data-bead-material="rainbow"] :is(.rod, .srow):nth-last-child(5n+4) { --bead: #3b86cf; --bead-hi: #abd6ff; --bead-lo: #1b4776; }
+.board[data-bead-material="rainbow"] :is(.rod, .srow):nth-last-child(5n+5) { --bead: #9360c9; --bead-hi: #dcbcff; --bead-lo: #4d2b74; }
+
 /* border-width and (inner) padding are set inline from js/abacus.js
    (calc(var(--u) * n)) so they scale with the per-style geometry table
    in js/abacus-engine.js. The frame itself always fills 100% of #board
@@ -222,6 +251,7 @@ body {
   border-style: solid;
   border-color: var(--frame);
   border-radius: calc(var(--u) * 0.32);
+  overflow: hidden;
   background-color: color-mix(in srgb, var(--abacus-bg) var(--board-alpha), transparent);
   /* wood-grain overlay: opacity driven entirely by --frame-grain (0 for
      non-wood finishes, so this silently no-ops), layered as a
@@ -257,7 +287,8 @@ body {
 .rod { position: relative; touch-action: none; }
 .rod .wire {
   position: absolute; left: 50%; transform: translateX(-50%);
-  top: calc(var(--u) * -0.2); bottom: calc(var(--u) * -0.2); width: calc(var(--u) * 0.08);
+  /* run to the frame however tall the tray is; .abacus clips the excess */
+  top: -100vh; bottom: -100vh; width: calc(var(--u) * 0.08);
   border-radius: calc(var(--u) * 0.04);
   /* dark edge -> light centre -> dark edge so the rod reads cylindrical
      rather than a flat painted bar */
@@ -270,7 +301,7 @@ body {
   position: absolute; left: 0; right: 0; z-index: 1;
   background: var(--beam);
   display: flex; align-items: center; justify-content: center;
-  font-size: clamp(0.5rem, calc(var(--u) * 0.22), 0.72rem);
+  font-size: clamp(0.62rem, calc(var(--u) * 0.26), 0.8rem);
   font-weight: 700; letter-spacing: 0.5px;
   color: var(--beam-ink);
   /* inset shadow top+bottom (recessed into the frame) plus a hairline
@@ -356,18 +387,18 @@ body {
 
 /* roman: a bronze plate with grooves and small round counters */
 .board[data-abacus="roman"] .rod .wire {
-  width: calc(var(--u) * 0.18);
+  top: calc(var(--u) * -0.2); bottom: calc(var(--u) * -0.2); width: calc(var(--u) * 0.18);
   background: color-mix(in srgb, black 30%, var(--abacus-bg));
   box-shadow: inset 0 0 5px rgba(0, 0, 0, 0.65);
   border-radius: calc(var(--u) * 0.09);
 }
-.board[data-abacus="roman"] .beam-seg { font-size: clamp(0.5rem, calc(var(--u) * 0.24), 0.78rem); }
+.board[data-abacus="roman"] .beam-seg { font-size: clamp(0.66rem, calc(var(--u) * 0.28), 0.86rem); }
 
 /* schoty rows */
 .srow { position: relative; touch-action: none; }
 .srow .wire {
   position: absolute; top: 50%; transform: translateY(-50%);
-  left: calc(var(--u) * -0.1); right: calc(var(--u) * -0.1); height: calc(var(--u) * 0.08);
+  left: calc(var(--u) * -0.1); right: -100vw; height: calc(var(--u) * 0.08);
   border-radius: calc(var(--u) * 0.04);
   background: linear-gradient(180deg,
     color-mix(in srgb, var(--wire) 55%, black) 0%,
@@ -382,7 +413,7 @@ body {
   /* shape comes from [data-bead-shape] above; .bead's border-radius:50%
      default already gives a reasonable round fallback here */
 }
-.srow .bead.mid {
+.srow .bead.alt {
   background: radial-gradient(circle at 35% 30%,
     color-mix(in srgb, var(--bead-alt) 55%, white),
     var(--bead-alt) 55%,
@@ -396,7 +427,7 @@ body {
 .row-label {
   position: absolute; top: 50%; transform: translateY(-50%);
   text-align: right;
-  font-size: clamp(0.5rem, calc(var(--u) * 0.22), 0.7rem);
+  font-size: clamp(0.62rem, calc(var(--u) * 0.26), 0.8rem);
   font-weight: 700; letter-spacing: 0.5px;
   color: var(--beam-ink);
 }
@@ -406,29 +437,34 @@ body {
 .board.no-labels .row-label { color: transparent; }
 
 /* ── VALUE READOUT ── */
-.readout-row {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  flex: none; margin-top: 6px;
-}
+.readout-row { position: relative; flex: none; }
 .readout {
-  font-size: 1.5rem; font-weight: 800;
+  font-size: 1.25rem; font-weight: 800;
   font-variant-numeric: tabular-nums;
-  background: var(--surface); border: 1px solid var(--surface3);
-  border-radius: var(--radius-sm); padding: 6px 22px;
-  color: var(--accent2); min-width: 150px; text-align: center;
+  background: var(--surface2); border: 1px solid var(--surface3);
+  border-radius: var(--radius-sm); padding: 6px 12px;
+  color: var(--accent2); min-width: 64px; text-align: center;
 }
 /* absolutely positioned so it never affects layout, shown or hidden */
 .correct-flash {
-  position: absolute; left: 100%; top: 50%; margin-left: 10px;
-  transform: translateY(-50%) scale(0.6);
+  position: absolute; right: -6px; top: -14px; z-index: 2;
+  transform: scale(0.6);
   font-size: 1.3rem; font-weight: 800; color: var(--success);
   opacity: 0; pointer-events: none;
   transition: opacity 0.25s, transform 0.25s;
 }
-.correct-flash.show {
-  opacity: 1; transform: translateY(-50%) scale(1);
+.correct-flash.show { opacity: 1; transform: scale(1); }
+/* beads the coach wants you to move */
+.bead.hint::before {
+  background: none; mix-blend-mode: normal;
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.12) #fff;
+  animation: hintpulse 0.9s ease-in-out infinite alternate;
 }
+.bead.hint { filter: brightness(1.35) drop-shadow(0 0 1.5px var(--text)) drop-shadow(0 0 calc(var(--u) * 0.2) var(--success)); }
+@keyframes hintpulse { from { opacity: 0.25; } to { opacity: 0.9; } }
+@media (prefers-reduced-motion: reduce) { .bead.hint::before { animation: none; } }
+/* read-the-beads: the board is a picture, not a control */
+.board.locked .bead { cursor: default; pointer-events: none; }
 /* the frame's "you got it" glow */
 .abacus.correct-glow {
   transition: box-shadow 0.15s;
@@ -446,7 +482,7 @@ body {
   flex: 1;
   background: var(--surface); border: 1.5px solid var(--surface3);
   color: var(--text-dim); font-family: 'Space Grotesk', sans-serif;
-  font-size: 0.82rem; font-weight: 600; padding: 10px;
+  font-size: 0.86rem; font-weight: 600; padding: 10px 6px; min-height: 46px; white-space: nowrap;
   border-radius: var(--radius-sm); cursor: pointer; text-align: center;
   transition: all 0.12s;
 }
@@ -497,56 +533,80 @@ body {
   line-height: 1.55; margin-bottom: 6px;
 }
 
-/* ── SMALL-SCREEN GAME CONTROLS MIRROR ──
-   #gameSection duplicates the top bar's mode/difficulty/op controls
-   inside the settings sheet, kept in sync by js/abacus.js syncTopBar().
-   Hidden by default; the max-width:560px query below is what actually
-   removes the top-bar originals and needs this mirror to exist. */
-#gameSection { display: none; }
+.guide-body table { border-collapse: collapse; font-size: 0.82rem; margin: 6px 0; }
+.guide-body td, .guide-body th { border: 1px solid var(--surface3); padding: 4px 7px; text-align: left; white-space: nowrap; color: var(--text-dim); }
 
-/* ── NARROW-SCREEN COMPACTION (portrait phones) ──
-   The top bar's mode/difficulty select + op chips don't fit next to
-   New Game on a narrow screen. Move them into the settings sheet
-   (#gameSection, always kept in sync) and leave only the essentials
-   in the bar itself. */
+/* lesson list */
+.lesson-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: var(--surface2); border: 1px solid var(--surface3);
+  border-radius: var(--radius-sm); color: var(--text); cursor: pointer;
+  font-family: inherit; font-size: 0.92rem; font-weight: 600; text-align: left;
+  padding: 12px 14px; margin-bottom: 6px; min-height: 46px;
+}
+.lesson-row .tick { margin-left: auto; color: var(--success); }
+.overlay-alt { width: 100%; margin-top: 8px; padding: 12px; }
+
+/* settings: rows with a second line */
+.pick-text { display: flex; flex-direction: column; min-width: 0; }
+.pick-text small { font-size: 0.74rem; color: var(--text-muted); font-weight: 400; line-height: 1.3; }
+.ops-setting { display: none; align-items: center; justify-content: space-between; padding: 8px 0; }
+.ops-setting .op-chip { width: 44px; height: 40px; }
+.strike-opt.disabled { opacity: 0.35; pointer-events: none; }
+
+/* ── NARROW SCREENS (portrait phones) ──
+   Mode and difficulty stay in the bar; labels shrink to icons and the
+   operation chips move to the settings sheet (#gameSection, kept in sync
+   by js/abacus.js syncTopBar()). */
+@media (max-width: 700px) {
+  .wide-only, .board-top-left .op-chips { display: none; }
+  .ops-setting { display: flex; }
+}
+@media (min-width: 900px) and (min-height: 481px) { .feedback { min-height: 1.35em; } }
 @media (max-width: 560px) {
-  #modeSelect, #difficultySelect, .board-top-left .op-chips { display: none; }
-  #gameSection { display: block; }
+  .title { font-size: 1.35rem; }
+  .header-right { gap: 6px; }
+  .score-box { padding: 5px 7px; min-width: 46px; }
+  .board-top-bar { flex-wrap: nowrap; }
+  .board-top-left { flex: 1; min-width: 0; flex-wrap: nowrap; }
+  .difficulty-select { flex: 1 1 0; min-width: 0; min-height: 40px; padding-right: 22px; background-position: right 7px center; }
+  .btn, .btn-top { min-height: 40px; }
+  .btn-top { min-width: 40px; padding: 7px; }
+  .action-btn { font-size: 0.8rem; }
 }
 
-/* ── SHORT-SCREEN COMPACTION (landscape phones) ──
-   On a short viewport the header/top-bar/question-bar/action-row chrome
-   can easily eat most of the available height, leaving nothing for the
-   board. Shrink every fixed-height chrome piece and drop the value
-   readout (redundant with just looking at the beads) so the board gets
-   the space it needs to stay legible and touchable. */
+/* ── SHORT SCREENS (landscape phones) ──
+   Height is precious but controls still have to be tappable, so instead
+   of shrinking each strip, pair them up: header beside the top bar, and
+   the action buttons beside the question. */
 @media (max-height: 480px) {
-  body { padding: 0 8px 0; }
-  .header { margin-bottom: 0; }
-  .board-top-bar { margin-bottom: 0; gap: 5px; }
-  .question-bar { margin-bottom: 0; padding: 1px 12px; gap: 10px; }
-  .action-row { margin-top: 0; gap: 5px; }
-  .board-wrap { gap: 0; }
+  body {
+    display: grid; padding: 3px 8px;
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    column-gap: 8px; row-gap: 3px;
+    align-items: center; align-content: stretch; justify-content: stretch; min-height: 0;
+  }
+  .header       { grid-area: 1 / 2; width: auto; justify-self: end; margin: 0; }
+  .board-top-bar { grid-area: 1 / 1; margin: 0; gap: 5px; flex-wrap: nowrap; }
+  .question-bar { grid-area: 2 / 1; margin: 0; padding: 2px 10px; min-height: 36px; }
+  .action-row   { grid-area: 2 / 2; width: auto; margin: 0; gap: 5px; }
+  .board-wrap   { grid-area: 3 / 1 / 4 / 3; align-self: stretch; }
 
-  .title { font-size: 1.05rem; }
-  .header-right { gap: 4px; }
-  .score-box { padding: 1px 5px; min-width: 28px; }
-  .score-box .label { display: none; }
-  .score-box .value { font-size: 0.7rem; }
-  .icon-btn { width: 21px; height: 21px; font-size: 0.7rem; }
+  .title, .wide-only, .score-box .label { display: none; }
+  .header-right, .board-top-left { gap: 5px; flex-wrap: nowrap; }
+  .score-box { padding: 4px 8px; min-width: 34px; }
+  .score-box .value { font-size: 0.85rem; }
+  .icon-btn { width: 36px; height: 36px; }
+  .btn, .btn-top, .difficulty-select { height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; font-size: 0.8rem; }
+  .btn-top { min-width: 36px; }
+  .op-chip { width: 32px; height: 30px; }
 
-  .btn { padding: 2px 8px; font-size: 0.7rem; }
-  .btn-top { padding: 2px 6px; font-size: 0.68rem; }
-  .difficulty-select { padding: 2px 18px 2px 6px; font-size: 0.7rem; }
-  .op-chips { padding: 1px; }
-  .op-chip { width: 20px; height: 17px; font-size: 0.78rem; }
-
-  .question-text { font-size: 0.88rem; }
-  .feedback { display: none; }
-
-  .action-btn { padding: 2px; font-size: 0.64rem; }
-
-  .readout { display: none; }
+  .question-main { display: flex; align-items: center; gap: 10px; }
+  .question-text { font-size: 1.05rem; flex: none; }
+  .question-text.long { font-size: 0.82rem; flex: 0 1 auto; }
+  .feedback { font-size: 0.7rem; line-height: 1.2; min-height: 0; max-height: 2.4em; overflow: hidden; }
+  .readout { font-size: 0.95rem; padding: 3px 8px; min-width: 44px; }
+  .action-btn { flex: none; min-height: 36px; padding: 0 9px; font-size: 0.74rem; }
 }
 .guide-body .tip {
   background: var(--surface2); border-left: 3px solid var(--accent);

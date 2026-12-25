@@ -45,6 +45,7 @@ Tests (plain Node, no dependencies):
 
 ```bash
 node tests/logic-engine.test.js   # Logic Grid engine: validity, no-guessing, packs
+node tests/abacus-engine.test.js  # Abacus engine: working steps, move coach, layout, lessons
 node tests/smoke.test.js          # headless-browser smoke suite: boots every game, checks settings/theme/reload
 ```
 
@@ -454,6 +455,22 @@ combination renders correctly by construction — there's nothing to test pairwi
 An `auto` value on the primary axis (bead shape) resolves to each mechanics
 style's traditional default via a pure `resolveBeadShape(style, shape)` function,
 so defaults stay authentic while every explicit choice still applies everywhere.
+
+### Abacus: working, coaching and layout
+
+- **Catalogues drive the UI.** `E.STYLES`, `E.MODES`, `E.SHAPES`, `E.MATERIALS` and `E.FRAMES`
+  in `js/abacus-engine.js` render their own settings rows. A new style needs an entry in `STYLES`
+  (with `minRods`/`maxRods`, `icon`, `desc`, optional `base`), a default in `AUTO_SHAPE_BY_STYLE`
+  and a guide in `GUIDES`; a new material or frame needs a catalogue entry and one CSS block.
+- **Read the style through `curS()`, never `E.STYLES[cfg.style]`,** in board code. `E.fitLayout()`
+  changes the rod count and bead height to keep beads finger-sized, so the board on screen can
+  differ from the catalogue. Pass `curMap()` to engine functions that look a style up.
+- **Questions are a list of totals.** `E.makeQuestion()` records the total after every number and
+  `E.buildTrack()` flattens it per `cfg.working` (`numbers` | `digits` | `answer`). `flowCheck()`
+  only ever compares the board with `track[trackIdx].to`.
+- **Coaching is computed, not scripted.** `E.nextMove()` derives the next single-digit move from
+  the actual beads, so lessons (`E.lessonsFor()`) are just lists of `[op, ...numbers]`.
+- Extra keys: `abacus-lessons` (finished lesson ids per style).
 
 ---
 
