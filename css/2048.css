@@ -86,14 +86,14 @@ body {
   border-radius: var(--radius);
   padding: 11px;
   display: grid;
-  grid-template-columns: repeat(4,1fr);
-  gap: 9px;
+  grid-template-columns: repeat(var(--n, 4),1fr);
+  gap: var(--gap, 9px);
   width: 100%; aspect-ratio: 1;
 }
 .bg-cell {
   background: var(--cell-empty);
   background: color-mix(in srgb, var(--cell-empty) var(--board-alpha), transparent);
-  border-radius: var(--radius); aspect-ratio: 1;
+  border-radius: var(--cell-radius, var(--radius)); aspect-ratio: 1;
 }
 
 #tc {
@@ -112,7 +112,7 @@ body {
 .tile {
   position: absolute; top: 0; left: 0;
   display: flex; align-items: center; justify-content: center;
-  font-weight: 800; border-radius: var(--radius);
+  font-weight: 800; border-radius: var(--cell-radius, var(--radius));
   will-change: transform;
 }
 
@@ -144,6 +144,81 @@ body {
 .tile-glitch   { animation: tglitch .35s ease-out; }
 .tile-shatter  { animation: tshatter .3s ease-in;  }
 
+/* ── obstacles ── stone is solid and permanent, crates are outlined and crack */
+.block {
+  position: absolute; top: 0; left: 0;
+  border-radius: var(--cell-radius, var(--radius));
+}
+.block svg { display: block; width: 100%; height: 100%; }
+.block-stone {
+  color: color-mix(in srgb, var(--text) 45%, var(--surface));
+  background: color-mix(in srgb, var(--text) 20%, var(--surface));
+}
+.block-crate {
+  color: var(--warn);
+  color: color-mix(in srgb, var(--warn) 75%, var(--text));
+  background: color-mix(in srgb, var(--warn) 20%, var(--surface));
+}
+.block .crack { display: none; }
+.block.cracked .crack { display: inline; }
+.block.cracked .plank { opacity: .45; }
+
+@keyframes bdrop {
+  0%   { transform: var(--tx) translateY(-60%) scale(1.3); opacity: 0; }
+  70%  { transform: var(--tx) scale(.94); opacity: 1; }
+  100% { transform: var(--tx) scale(1); }
+}
+@keyframes bhit {
+  0%, 100% { transform: var(--tx); }
+  25%      { transform: var(--tx) translateX(-3px) rotate(-3deg); }
+  75%      { transform: var(--tx) translateX(3px) rotate(3deg); }
+}
+@keyframes bbreak {
+  0%   { transform: var(--tx) scale(1); opacity: 1; }
+  100% { transform: var(--tx) scale(1.45) rotate(12deg); opacity: 0; }
+}
+.block-new    { animation: bdrop  .28s ease-out; }
+.block-hit    { animation: bhit   .2s  ease-out; }
+.block-broken { animation: bbreak .28s ease-out forwards; z-index: 3; }
+
+/* wild tile */
+.tile-wild {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: var(--bg);
+}
+
+/* ── play bar: hint + power-ups ── */
+.board-top-bar  { flex-wrap: nowrap; }
+.board-top-left { min-width: 0; }
+.board-top-left .btn, .board-top-right { flex-shrink: 0; }
+.mode-btn { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (max-width: 350px) {
+  .board-top-bar .btn, .board-top-bar .btn-top { padding-left: 10px; padding-right: 10px; }
+}
+.play-bar {
+  width: 100%; max-width: 420px; min-height: 34px; margin-top: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.play-bar[hidden], .power-btns[hidden] { display: none; }
+.play-hint  { font-size: .76rem; font-weight: 600; color: var(--text-dim); line-height: 1.3; }
+.power-btns { display: flex; gap: 6px; margin-left: auto; flex-shrink: 0; }
+.power-btn b { color: var(--accent2); margin-left: 2px; }
+.power-btn:disabled { opacity: .4; cursor: default; }
+.power-btn.armed { background: var(--accent-dim); border-color: var(--accent); color: var(--accent2); }
+
+/* choosing a target for a power-up */
+.board-wrap.targeting { cursor: crosshair; }
+.board-wrap.targeting .bg-grid { outline: 2px solid var(--accent); outline-offset: 2px; }
+.board-wrap.targeting .no-target { opacity: .35; }
+.picked { outline: 3px solid var(--accent2); outline-offset: -1px; z-index: 4; }
+
+/* custom rules */
+.setting-block { padding: 10px 0; border-bottom: 1px solid var(--surface2); }
+.pick-text { display: flex; flex-direction: column; }
+.pick-text .setting-desc { font-weight: 500; }
+.strike-opt:disabled { opacity: .35; cursor: default; }
+#amountPicker[hidden] { display: none; }
+
 /* banner */
 .banner {
   width: 100%; max-width: 420px;
@@ -163,6 +238,11 @@ body {
 }
 .banner-sub  { font-size:.8rem; color:var(--text-muted); }
 .banner-btns { display:flex; gap:8px; flex-shrink:0; }
+@media (max-width: 350px) {
+  .banner { padding: 12px; }
+  .banner-title { font-size: 1rem; white-space: nowrap; }
+  .banner .btn, .banner .btn-top { padding-left: 9px; padding-right: 9px; }
+}
 
 .foot { margin-top:12px; font-size:.7rem; color:var(--text-muted); text-align:center; line-height:1.8; }
 

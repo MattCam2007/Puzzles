@@ -21,6 +21,7 @@ Puzzles/
 │   ├── theme-builder.js      ← custom theme editor UI
 │   ├── logic-engine.js       ← Logic Grid generation/solving (pure, DOM-free, Node-testable)
 │   ├── logic-packs.js        ← Logic Grid story packs (data; templated prose contract)
+│   ├── 2048-engine.js        ← 2048 rules: moves, obstacles, goals, power-ups (pure, DOM-free, Node-testable)
 │   ├── abacus-engine.js      ← Abacus board state/physics/questions (pure, DOM-free, Node-testable)
 │   └── <game>.js             ← complete game logic / UI layer
 ├── data/                     ← word lists and other data files (add here)
@@ -29,7 +30,7 @@ Puzzles/
 ```
 
 Every game HTML loads scripts in this order: `common.js` → `theme.js` → `<game>.js`
-(Logic Grid inserts `logic-packs.js` → `logic-engine.js` before `logic.js`; Abacus
+(2048 inserts `2048-engine.js` before `2048.js`; Logic Grid inserts `logic-packs.js` → `logic-engine.js` before `logic.js`; Abacus
 inserts `abacus-engine.js` before `abacus.js`).
 
 ## Local development
@@ -45,6 +46,7 @@ Tests (plain Node, no dependencies):
 
 ```bash
 node tests/logic-engine.test.js   # Logic Grid engine: validity, no-guessing, packs
+node tests/2048-engine.test.js    # 2048 engine: classic parity, obstacles, goals, power-ups
 node tests/abacus-engine.test.js  # Abacus engine: working steps, move coach, layout, lessons
 node tests/smoke.test.js          # headless-browser smoke suite: boots every game, checks settings/theme/reload
 ```
@@ -471,6 +473,18 @@ so defaults stay authentic while every explicit choice still applies everywhere.
 - **Coaching is computed, not scripted.** `E.nextMove()` derives the next single-digit move from
   the actual beads, so lessons (`E.lessonsFor()`) are just lists of `[op, ...numbers]`.
 - Extra keys: `abacus-lessons` (finished lesson ids per style).
+
+### 2048: modes, obstacles and saves
+
+- **Catalogues drive the UI.** `SIZES`, `OBSTACLES`, `AMOUNTS`, `GOALS` and `PRESETS` in
+  `js/2048-engine.js` render the settings. A new mode is one `PRESETS` entry.
+- **Classic must not change.** `tests/2048-engine.test.js` keeps the original move code and checks
+  the engine against it.
+- **Each variant has its own save and best score,** keyed by `E.variantKey()`. Classic keeps its
+  original keys (`2048-history`, `2048best`); the rest live in `2048-saves` and `2048-bests`.
+- `N` and `GAP` are set per board by `applyVariant()`. Change rules through `setRules()`, never by
+  writing `cfg2048` directly.
+- `blocks` is a separate grid from `grid`; a cell is never in both.
 
 ---
 

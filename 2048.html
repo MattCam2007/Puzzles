@@ -33,6 +33,7 @@
 <div class="board-top-bar">
   <div class="board-top-left">
     <button class="btn accent" id="newGameBtn" onclick="newGame()">New game</button>
+    <button class="btn-top mode-btn" id="modeBtn" title="Change game mode"></button>
   </div>
   <div class="board-top-right">
     <button class="btn-top" id="undoBtn" onclick="undo()">↩ Undo</button>
@@ -45,11 +46,69 @@
   <canvas id="fx"></canvas>
 </div>
 
+<!-- rock countdown, power-ups and prompts; hidden when the mode needs none -->
+<div class="play-bar" id="playBar" hidden>
+  <div class="play-hint" id="playHint" aria-live="polite"></div>
+  <div class="power-btns" id="powerBtns">
+    <button class="btn-top power-btn" id="smashBtn" title="Remove any tile or obstacle">🔨 Smash <b id="smashCount">0</b></button>
+    <button class="btn-top power-btn" id="swapBtn" title="Swap any two tiles">🔀 Swap <b id="swapCount">0</b></button>
+  </div>
+</div>
+
 <!-- SETTINGS PANEL -->
 <div class="settings-backdrop" id="settingsBackdrop"></div>
 <div class="settings-panel" id="settingsPanel">
   <div class="settings-handle"></div>
   <div class="settings-title">Settings</div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Game Mode</div>
+    <div class="setting-desc">Every mode keeps its own best score and its own game in progress.</div>
+    <div id="presetPicker"></div>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Custom Rules</div>
+    <div class="setting-block">
+      <div class="setting-name">Board size</div>
+      <div class="seg-control" id="sizePicker"></div>
+    </div>
+    <div class="setting-block">
+      <div class="setting-name">Obstacles</div>
+      <div class="setting-desc" id="obstacleDesc"></div>
+      <div class="strike-picker" id="obstaclePicker"></div>
+      <div class="seg-control" id="amountPicker"></div>
+    </div>
+    <div class="setting-block">
+      <div class="setting-name">Goal</div>
+      <div class="setting-desc">Auto picks a fair target for the board. You can always keep going past it.</div>
+      <div class="strike-picker" id="goalPicker"></div>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Wild tiles</div>
+        <div class="setting-desc">Now and then a ★ appears. It merges with any number and doubles it.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togWild">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Power-ups</div>
+        <div class="setting-desc">Smash a tile or obstacle, or swap two tiles. Start with one of each and earn more with every new biggest tile from 128 up.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togPowers">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-block">
+      <div class="setting-name">Undo</div>
+      <div class="seg-control" id="undoPicker"></div>
+    </div>
+  </div>
 
   <div class="settings-section">
     <div class="settings-section-label">Appearance</div>
@@ -124,11 +183,12 @@
 </div>
 
 <div class="foot">
-  <span class="kb-only">Arrow keys · WASD · </span>Swipe or use keys · reach <strong>2048</strong>
+  <span class="kb-only">Arrow keys · WASD · </span>Swipe or use keys · reach <strong id="footGoal">2048</strong>
 </div>
 
 <script src="js/common.js"></script>
 <script src="js/theme.js"></script>
+<script src="js/2048-engine.js"></script>
 <script src="js/2048.js"></script>
 </body>
 </html>

@@ -246,6 +246,95 @@ async function main() {
       report(`${name}: game-over state survives reload`, bannerShown && bannerTitle === 'Game Over', `shown=${bannerShown} title="${bannerTitle}"`);
     });
 
+    await runPageSuite(browser, baseUrl, '2048-modes', async (page) => {
+      const name = '2048-modes';
+      await page.setViewportSize({ width: 360, height: 640 });
+      await page.goto(`${baseUrl}/2048.html`, { waitUntil: 'domcontentloaded' });
+      const shown = () => page.evaluate(() => [...document.querySelectorAll('#tc .tile, #tc .block:not(.block-broken)')]
+        .map(e => e.className.replace(/ (tile|block)-(new|merged|hit)/g, '') + e.textContent + e.style.transform).sort().join(';'));
+      const ls = (key) => page.evaluate((k) => localStorage.getItem(k), key);
+      const pick = (label) => page.evaluate((l) => {
+        openSettings();
+        [...document.querySelectorAll('#presetPicker .pick-row')].find(r => r.textContent.includes(l)).click();
+        closeSettings();
+      }, label);
+
+      // a save written before modes existed: no blocks, charges or moveCount
+      await page.evaluate(() => {
+        const g = [[2, 4, 8, 16], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 1024]];
+        localStorage.setItem('2048-history', JSON.stringify([{ ts: 1, score: 500, best: 900, gameWon: false, gameOver: false, wonAcked: [],
+          grid: g.map((row, r) => row.map((val, c) => val ? { val, id: r * 4 + c + 1, r, c } : null)) }]));
+        localStorage.setItem('2048best', '900');
+        localStorage.setItem('2048-cfg', JSON.stringify({ anim: 'neon', tileMode: 'numbers' }));
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const old = await page.evaluate(() => ({ score: score, best: best, tiles: document.querySelectorAll('#tc .tile').length, bar: document.getElementById('playBar').hidden }));
+      report(`${name}: old classic save loads`, old.score === 500 && old.best === 900 && old.tiles === 5 && old.bar, JSON.stringify(old));
+      const classicBoard = await shown(), classicSave = await ls('2048-history');
+
+      for (const [label, size] of [['Mini', 3], ['Big Board', 5], ['Stonewall', 5], ['Demolition', 5], ['Rockfall', 5], ['Chaos', 6]]) {
+        await pick(label);
+        const s = await page.evaluate(() => {
+          const wrap = document.querySelector('.board-wrap').getBoundingClientRect();
+          const cells = [...document.querySelectorAll('#bgGrid .bg-cell')].map(e => e.getBoundingClientRect());
+          const items = [...document.querySelectorAll('#tc .tile, #tc .block')];
+          items.forEach(e => { e.style.animation = 'none'; });
+          const onCell = items.every(e => { const b = e.getBoundingClientRect(); return cells.some(q => Math.abs(q.left - b.left) < 1 && Math.abs(q.top - b.top) < 1 && Math.abs(q.width - b.width) < 1); });
+          return { cells: cells.length, blocks: document.querySelectorAll('#tc .block').length, want: Object.values(E.blockCounts(variant)).reduce((a, b) => a + b),
+            onCell, fits: document.documentElement.scrollWidth <= innerWidth && document.getElementById('playBar').getBoundingClientRect().bottom <= innerHeight };
+        });
+        report(`${name}: ${label} board`, s.cells === size * size && s.blocks === s.want && s.onCell && s.fits, JSON.stringify(s));
+        for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown']) { await page.keyboard.press(key); await page.waitForTimeout(90); }
+        await page.waitForFunction(() => !busy);
+        const played = await shown();
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        report(`${name}: ${label} survives reload`, played === await shown());
+      }
+
+      const chaosBoard = await shown();
+      await pick('Classic');
+      report(`${name}: classic game is untouched by other modes`, classicBoard === await shown() && classicSave === await ls('2048-history') && await ls('2048best') === '900');
+      await pick('Chaos');
+      report(`${name}: switching back resumes that mode`, chaosBoard === await shown());
+
+      // power-ups, on a full board that only a power-up can rescue
+      await pick('Rockfall');
+      await page.evaluate(() => {
+        let id = 0;
+        grid = E.mkGrid(5).map((row, r) => row.map((_, c) => ({ id: ++id, val: (r + c) % 2 ? 2 : 4 })));
+        blocks = E.mkGrid(5); grid[0][0] = null; blocks[0][0] = { t: 'stone' };
+        charges = { smash: 1, swap: 1, top: 64 }; undoStack = []; gameOver = false;
+        renderInstant(); settle();
+      });
+      const hint = await page.evaluate(() => document.getElementById('playHint').textContent);
+      report(`${name}: a held power-up keeps a full board alive`, hint.includes('power-up') && !(await page.evaluate(() => gameOver)), hint);
+      const tap = async (r, c) => {
+        const b = await page.evaluate(([y, x]) => { const q = document.querySelectorAll('#bgGrid .bg-cell')[y * 5 + x].getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; }, [r, c]);
+        await page.mouse.click(b[0], b[1]);
+      };
+      await page.click('#swapBtn'); await tap(4, 4); await tap(4, 3);
+      const swapped = await page.evaluate(() => [grid[4][4].val, grid[4][3].val, charges.swap].join());
+      report(`${name}: swap`, swapped === '2,4,0', swapped);
+      await page.click('#undoBtn');
+      const unswapped = await page.evaluate(() => [grid[4][4].val, grid[4][3].val, charges.swap].join());
+      report(`${name}: undo refunds a power-up`, unswapped === '4,2,1', unswapped);
+      await page.click('#smashBtn'); await tap(0, 0);
+      report(`${name}: smash clears stone`, await page.evaluate(() => !blocks[0][0] && charges.smash === 0 && !gameOver));
+
+      // unlimited undo walks all the way back
+      await page.evaluate(() => { cfg2048.undoDepth = 0; saveCfg(); newGame(); });
+      const first = await shown();
+      for (let i = 0; i < 12; i++) { await page.keyboard.press(['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp'][i % 4]); await page.waitForTimeout(90); }
+      await page.waitForFunction(() => !busy);
+      const depth = await page.evaluate(() => { const n = undoStack.length; while (undoStack.length) undo(); return n; });
+      report(`${name}: unlimited undo`, depth > 5 && first === await shown(), `depth=${depth}`);
+
+      // switching boards mid-slide must not let the old board land on the new one
+      await page.evaluate(() => { for (const d of [0, 1, 2, 3]) doMove(d); setRules({ size: 3, obstacles: 'none' }); });
+      await page.waitForTimeout(150);
+      report(`${name}: switching mid-slide is safe`, await page.evaluate(() => grid.length === 3 && !busy));
+    });
+
     await runPageSuite(browser, baseUrl, 'sudoku', async (page) => {
       const name = 'sudoku';
       await page.goto(`${baseUrl}/sudoku.html`, { waitUntil: 'domcontentloaded' });

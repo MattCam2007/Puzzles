@@ -1,10 +1,11 @@
 // ═══════════════════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════════════════
-const N     = 4;
+const E     = Engine2048;      // rules live in js/2048-engine.js
 const PAD   = 11;
-const GAP   = 9;
 const SLIDE = 55;
+let   N     = 4;               // both set per board by applyVariant()
+let   GAP   = 9;
 
 const TILE_COLORS = {
   2:    ['#3d3a52','#9b97b8'], 4:    ['#4a3d6e','#b89fe8'],
@@ -28,7 +29,7 @@ const ANIMS = [
   { id:'inferno',  icon:'🔥', label:'INFERNO',      tileClass:'tile-merged' },
 ];
 
-const CFG_DEFAULTS = { anim: 'clean', tileMode: 'numbers' };
+const CFG_DEFAULTS = Object.assign({ anim: 'clean', tileMode: 'numbers', undoDepth: 1 }, E.DEFAULTS);
 const cfg2048 = Object.assign({}, CFG_DEFAULTS, loadJSON('2048-cfg', {}));
 function saveCfg() { saveJSON('2048-cfg', cfg2048); }
 
@@ -62,14 +63,14 @@ const TILE_MODES = [
   {
     id:'greek', icon:'🔮', label:'Greek',
     render: v => {
-      const map={2:'α',4:'β',8:'γ',16:'δ',32:'ε',64:'ζ',128:'η',256:'θ',512:'ι',1024:'λ',2048:'Ω',4096:'∞'};
+      const map={2:'α',4:'β',8:'γ',16:'δ',32:'ε',64:'ζ',128:'η',256:'θ',512:'ι',1024:'λ',2048:'Ω',4096:'∞',8192:'Σ',16384:'Φ',32768:'Ψ',65536:'Ξ'};
       return { text: map[v]||'?', cls: 'tile-mode-greek' };
     },
   },
   {
     id:'cursed', icon:'💀', label:'Cursed Emoji',
     render: v => {
-      const map={2:'💀',4:'👁️',8:'🤡',16:'👾',32:'🔥',64:'💅',128:'🌈',256:'😈',512:'🦑',1024:'🧿',2048:'⚗️',4096:'🕳️'};
+      const map={2:'💀',4:'👁️',8:'🤡',16:'👾',32:'🔥',64:'💅',128:'🌈',256:'😈',512:'🦑',1024:'🧿',2048:'⚗️',4096:'🕳️',8192:'🛸',16384:'🐉',32768:'👑',65536:'🗿'};
       return { text: map[v]||'👁️', cls: 'tile-mode-emoji' };
     },
   },
@@ -77,7 +78,7 @@ const TILE_MODES = [
     id:'occult', icon:'🌙', label:'Occult Sigils',
     render: v => {
       // Combining alchemical / astrological / runic symbols
-      const map={2:'☽',4:'☿',8:'♀',16:'♂',32:'♃',64:'♄',128:'⛎',256:'ᚦ',512:'ᚷ',1024:'ᚹ',2048:'ᛟ',4096:'⛧'};
+      const map={2:'☽',4:'☿',8:'♀',16:'♂',32:'♃',64:'♄',128:'⛎',256:'ᚦ',512:'ᚷ',1024:'ᚹ',2048:'ᛟ',4096:'⛧',8192:'ᛉ',16384:'ᛝ',32768:'ᛞ',65536:'☉'};
       return { text: map[v]||'✦', cls: 'tile-mode-occult', glow: true };
     },
   },
@@ -129,8 +130,56 @@ function selectTileMode(id) {
   renderInstant();
 }
 
+// ── Game mode + custom rules ─────────────────────────────
 // openSettings / closeSettings and their wiring are shared (see js/theme.js).
-// 2048 has no game-specific settings controls, so it defines no syncSettingsUI().
+function buildOptions(sel, cls, options, current, onPick) {
+  const box = $(sel);
+  box.innerHTML = '';
+  for (const o of options) {
+    const b = document.createElement('button');
+    b.className = cls + (o.id === current ? ' active' : '');
+    b.textContent = o.label;
+    b.disabled = !!o.disabled;
+    b.setAttribute('aria-pressed', o.id === current);
+    b.onclick = () => onPick(o.id);
+    box.appendChild(b);
+  }
+}
+
+function buildPresetPicker() {
+  const box = $('#presetPicker'), active = E.presetOf(variant);
+  box.innerHTML = '';
+  for (const p of E.PRESETS) {
+    const d = document.createElement('div');
+    d.className = 'pick-row' + (p === active ? ' selected' : '');
+    d.innerHTML = `<span class="pick-icon">${p.icon}</span><span class="pick-text">${p.label}` +
+      `<span class="setting-desc">${p.desc}</span></span><span class="pick-check">✓</span>`;
+    d.onclick = () => setRules(Object.assign({}, E.DEFAULTS, p.set));
+    box.appendChild(d);
+  }
+}
+
+function syncSettingsUI() {
+  buildPresetPicker();
+  buildOptions('#sizePicker', 'seg-btn',
+    Object.keys(E.SIZES).map(n => ({ id: +n, label: `${n}×${n}` })), variant.size, size => setRules({ size }));
+  buildOptions('#obstaclePicker', 'strike-opt',
+    E.OBSTACLES.map(o => ({ id: o.id, label: `${o.icon} ${o.label}` })), variant.obstacles, obstacles => setRules({ obstacles }));
+  $('#obstacleDesc').textContent = E.OBSTACLES.find(o => o.id === variant.obstacles).desc;
+  $('#amountPicker').hidden = variant.obstacles === 'none';
+  buildOptions('#amountPicker', 'seg-btn', E.AMOUNTS, variant.amount, amount => setRules({ amount }));
+  const cap = E.maxGoal(variant);
+  const auto = E.goalFor(Object.assign({}, variant, { goal: 'auto' }));
+  buildOptions('#goalPicker', 'strike-opt',
+    [{ id: 'auto', label: `Auto (${auto})` }].concat(
+      E.GOALS.map(g => ({ id: g, label: String(g), disabled: g > cap }))),
+    variant.goal === 'auto' ? 'auto' : goal, g => setRules({ goal: g }));
+  buildOptions('#undoPicker', 'seg-btn',
+    [{ id: 1, label: '1 move' }, { id: 5, label: '5 moves' }, { id: 0, label: 'Unlimited' }],
+    cfg2048.undoDepth, setUndoDepth);
+  $('#togWild').checked   = variant.wild;
+  $('#togPowers').checked = variant.powers;
+}
 
 // ── Canvas FX layer ──────────────────────────────────────
 const fxCanvas = $('#fx');
@@ -494,7 +543,13 @@ function fxInferno(x,y,sz) {
 // ═══════════════════════════════════════════════════════════
 //  GAME STATE
 // ═══════════════════════════════════════════════════════════
-let grid, score, best, prevGrid, prevScore;
+let grid, blocks, score, best;
+let undoStack = [];            // newest last; see snapshot()
+let charges = null;            // power-ups, null when the mode has none
+let moveCount = 0;
+let variant = E.normalize(cfg2048), goal = E.goalFor(variant);
+let round = 0;                 // bumped per board, so a stale animation can't land on a new one
+let armed = null;              // {kind, first} while choosing a power-up target
 let gameWon, gameOver, busy;
 let wonAcked = new Set();
 let uid = 0;
@@ -506,57 +561,7 @@ function cellSize() {
 }
 function cellXY(r,c) { const sz=cellSize(); return {x:c*(sz+GAP), y:r*(sz+GAP)}; }
 
-const mkGrid    = () => Array.from({length:N},()=>Array(N).fill(null));
-const deepClone = g  => g.map(row=>row.map(cell=>cell?{...cell}:null));
-
-function spawnTile(g) {
-  const empty=[];
-  for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(!g[r][c]) empty.push([r,c]);
-  if(!empty.length) return null;
-  const [r,c]=empty[Math.floor(Math.random()*empty.length)];
-  g[r][c]={val:Math.random()<0.9?2:4, id:++uid};
-  return [r,c];
-}
-
-function computeMove(dir) {
-  const lines=[];
-  if     (dir===0) for(let c=0;c<N;c++){const l=[];for(let r=0;r<N;r++) l.push([r,c]);lines.push(l);}
-  else if(dir===1) for(let r=0;r<N;r++){const l=[];for(let c=N-1;c>=0;c--)l.push([r,c]);lines.push(l);}
-  else if(dir===2) for(let c=0;c<N;c++){const l=[];for(let r=N-1;r>=0;r--)l.push([r,c]);lines.push(l);}
-  else             for(let r=0;r<N;r++){const l=[];for(let c=0;c<N;c++) l.push([r,c]);lines.push(l);}
-
-  const ng=deepClone(grid);
-  const moves=[]; let gained=0,anyMoved=false;
-
-  for(const line of lines){
-    const tiles=line.map(([r,c])=>({...ng[r][c],r,c})).filter(t=>t.val);
-    for(const [r,c] of line) ng[r][c]=null;
-    let wi=0,ti=0;
-    while(ti<tiles.length){
-      const [wr,wc]=line[wi];
-      if(ti+1<tiles.length && tiles[ti].val===tiles[ti+1].val){
-        const nv=tiles[ti].val*2;
-        ng[wr][wc]={val:nv,id:tiles[ti].id};
-        gained+=nv;
-        moves.push({id:tiles[ti].id,   fromR:tiles[ti].r,   fromC:tiles[ti].c,   toR:wr,toC:wc,absorbed:false,mergedVal:nv});
-        moves.push({id:tiles[ti+1].id, fromR:tiles[ti+1].r, fromC:tiles[ti+1].c, toR:wr,toC:wc,absorbed:true, mergedVal:nv});
-        if(tiles[ti].r!==wr||tiles[ti].c!==wc||tiles[ti+1].r!==wr||tiles[ti+1].c!==wc) anyMoved=true;
-        wi++;ti+=2;
-      } else {
-        ng[wr][wc]=tiles[ti];
-        moves.push({id:tiles[ti].id,fromR:tiles[ti].r,fromC:tiles[ti].c,toR:wr,toC:wc,absorbed:false,mergedVal:0});
-        if(tiles[ti].r!==wr||tiles[ti].c!==wc) anyMoved=true;
-        wi++;ti++;
-      }
-    }
-  }
-  return anyMoved?{newGrid:ng,gained,moves}:null;
-}
-
-function findCell(g,id){
-  for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(g[r][c]?.id===id) return [r,c];
-  return [0,0];
-}
+function spawnTile(g, b) { return E.spawnTile(g, b, ++uid, variant); }
 
 // ═══════════════════════════════════════════════════════════
 //  DOM
@@ -566,40 +571,85 @@ function buildBg(){
   for(let i=0;i<N*N;i++){const d=document.createElement('div');d.className='bg-cell';bg.appendChild(d);}
 }
 
-function makeTileEl(id,val,r,c){
+function makeTileEl(id,val,r,c,wild){
   const sz=cellSize(), {x,y}=cellXY(r,c);
-  const {text,cls,glow}=tileLabel(val);
+  const {text,cls,glow}=wild ? {text:'★',cls:'tile-mode-greek tile-wild'} : tileLabel(val);
 
   // Font size: depends on mode and text length
   let fs;
-  if (cls==='tile-mode-greek' || cls==='tile-mode-occult' || cls==='tile-mode-emoji') {
+  if (wild || cls==='tile-mode-greek' || cls==='tile-mode-occult' || cls==='tile-mode-emoji') {
     fs = '1.6rem';
   } else {
     const len = text.length;
     fs = len<=2?'2rem': len<=4?'1.6rem': len<=6?'1.1rem':'0.78rem';
   }
+  // Sizes above are tuned for 4×4; bigger boards scale down with the cell.
+  if (N!==4) {
+    const scale = Math.min(1, sz / ((sz*N + GAP*(N-1) - 27) / 4));
+    fs = `calc(${fs} * ${scale.toFixed(3)})`;
+  }
 
-  const vClass = TILE_COLORS[val] ? `tile-v${val}` : 'tile-vmax';
+  const vClass = wild ? '' : TILE_COLORS[val] ? `tile-v${val}` : 'tile-vmax';
   const el=document.createElement('div');
   el.className='tile ' + vClass + (cls?' '+cls:'') + (glow?' tile-occult-glow':'');
   el.dataset.tid=id; el.textContent=text;
-  el.style.cssText=`width:${sz}px;height:${sz}px;font-size:${fs};--tx:translate(${x}px,${y}px);transform:translate(${x}px,${y}px);`;
+  el.style.cssText=`width:${sz}px;height:${sz}px;font-size:${fs}${N===4?'':' !important'};--tx:translate(${x}px,${y}px);transform:translate(${x}px,${y}px);`;
   return el;
 }
 
-function renderInstant(spawnPos){
+const BLOCK_ART = {
+  stone: '<path fill="currentColor" d="M20 72 14 48l16-24 26-8 24 14 8 26-14 22-30 6z"/>' +
+         '<path fill="none" stroke="var(--surface)" stroke-width="4" stroke-linejoin="round" d="m30 24 14 20-12 30m12-30 32-10M44 44l24 22"/>',
+  crate: '<g class="plank" fill="none" stroke="currentColor" stroke-width="7" stroke-linejoin="round">' +
+         '<path d="M16 16h68v68H16zM16 16l68 68M84 16 16 84"/></g>' +
+         '<path class="crack" fill="none" stroke="var(--text)" stroke-width="6" stroke-linejoin="round" d="m54 6-14 26 22 14-20 18 12 30M62 46l26 8M42 64 14 56"/>',
+};
+function makeBlockEl(b,r,c){
+  const sz=cellSize(), {x,y}=cellXY(r,c);
+  const el=document.createElement('div');
+  el.className=`block block-${b.t}` + (b.t==='crate'&&b.hp<E.CRATE_HP?' cracked':'');
+  el.dataset.cell=`${r},${c}`;
+  el.innerHTML=`<svg viewBox="0 0 100 100" aria-hidden="true">${BLOCK_ART[b.t]}</svg>`;
+  el.style.cssText=`width:${sz}px;height:${sz}px;--tx:translate(${x}px,${y}px);transform:translate(${x}px,${y}px);`;
+  return el;
+}
+
+// spawns: [[r,c],…] of tiles that pop in; rock: [r,c] of a crate that just fell
+function renderInstant(spawns=[],rock=null){
   const tc=$('#tc'); tc.innerHTML=''; elMap={};
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+    if(blocks[r][c]){
+      const el=makeBlockEl(blocks[r][c],r,c);
+      if(rock&&rock[0]===r&&rock[1]===c) el.classList.add('block-new');
+      tc.appendChild(el);
+      continue;
+    }
     const cell=grid[r][c]; if(!cell) continue;
-    const el=makeTileEl(cell.id,cell.val,r,c);
-    if(spawnPos&&spawnPos[0]===r&&spawnPos[1]===c){
+    const el=makeTileEl(cell.id,cell.val,r,c,cell.wild);
+    if(spawns.some(s=>s[0]===r&&s[1]===c)){
       el.classList.add('tile-new');
     }
     tc.appendChild(el); elMap[cell.id]=el;
   }
+  markTargets();
 }
 
-function animateMove(moves,newGrid,spawnPos,onDone){
+function showHits(hits){
+  for(const h of hits){
+    if(!h.broken){
+      const el=$(`#tc .block[data-cell="${h.r},${h.c}"]`);
+      if(el) el.classList.add('block-hit');
+      continue;
+    }
+    const ghost=makeBlockEl({t:'crate',hp:1},h.r,h.c);
+    ghost.classList.add('block-broken');
+    ghost.addEventListener('animationend',()=>ghost.remove());
+    $('#tc').appendChild(ghost);
+  }
+}
+
+function animateMove(moves,next,onDone){
+  const thisRound = round;
   fxKill(); // clear any lingering particles from previous move
   const anim   = ANIMS.find(a=>a.id===currentAnim);
   const easing = 'cubic-bezier(0.25,0,0.25,1)';
@@ -624,8 +674,10 @@ function animateMove(moves,newGrid,spawnPos,onDone){
   }).filter(Boolean);
 
   Promise.all(animations.map(a=>a.finished)).then(()=>{
-    grid=newGrid;
-    renderInstant(spawnPos);
+    if(thisRound!==round) return;   // a new board replaced this one mid-slide
+    grid=next.grid; blocks=next.blocks;
+    renderInstant(next.spawns,next.rock);
+    showHits(next.hits);
 
     // Add merge class and auto-remove it when the animation ends
     for(const {r,c,val} of mergeDests){
@@ -643,52 +695,115 @@ function animateMove(moves,newGrid,spawnPos,onDone){
   });
 }
 
-function findCellEl(el){
-  const tid=parseInt(el.dataset.tid);
-  for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]?.id===tid) return {r,c};
-  return null;
-}
-
 // ═══════════════════════════════════════════════════════════
 //  GAME LOGIC
 // ═══════════════════════════════════════════════════════════
+// Classic keeps its original keys (2048-history, 2048best) so existing games and
+// scores carry over. Other modes are stored per variant in one object each.
+const isClassic = () => E.variantKey(variant) === E.CLASSIC_KEY;
+
+function loadBest() {
+  return isClassic() ? loadJSON('2048best', 0)
+                     : loadJSON('2048-bests', {})[E.variantKey(variant)] || 0;
+}
+function saveBest() {
+  if (isClassic()) { saveJSON('2048best', best); return; }
+  const all = loadJSON('2048-bests', {});
+  all[E.variantKey(variant)] = best;
+  saveJSON('2048-bests', all);
+}
+
 function saveHistory() {
-  pushHistory('2048-history', {
+  const state = {
     ts: Date.now(),
     grid: grid,
+    blocks: blocks,
+    charges: charges,
+    moveCount: moveCount,
     score: score,
     best: best,
     gameWon: gameWon,
     gameOver: gameOver,
     wonAcked: [...wonAcked],
-  });
+  };
+  if (isClassic()) { pushHistory('2048-history', state); return; }
+  const all = loadJSON('2048-saves', {});
+  all[E.variantKey(variant)] = state;
+  saveJSON('2048-saves', all);
+}
+function loadSaved() {
+  const s = isClassic() ? loadJSON('2048-history', []).slice(-1)[0]
+                        : loadJSON('2048-saves', {})[E.variantKey(variant)];
+  return s && s.grid && s.grid.length === N ? s : null;
+}
+
+// Point N, GAP and the board styles at the variant in cfg2048.
+function applyVariant() {
+  variant = E.normalize(cfg2048);
+  goal    = E.goalFor(variant);
+  N       = variant.size;
+  GAP     = E.SIZES[N].gap;
+  const wrap = $('.board-wrap');
+  wrap.style.setProperty('--n', N);
+  wrap.style.setProperty('--gap', GAP + 'px');
+  // 4×4 keeps following the theme's --radius
+  if (N === 4) wrap.style.removeProperty('--cell-radius');
+  else wrap.style.setProperty('--cell-radius', E.SIZES[N].radius + 'px');
+  const preset = E.presetOf(variant);
+  $('#modeBtn').textContent = (preset ? `${preset.icon} ${preset.label}` : `🎛️ Custom ${N}×${N}`) + ' ▾';
+  $('#footGoal').textContent = goal;
+  buildBg();
+}
+
+// Change rules from the settings sheet. A different variant swaps to that
+// variant's own board, so the game you were playing is still there afterwards.
+function setRules(patch) {
+  const before = E.variantKey(variant);
+  Object.assign(cfg2048, patch);
+  saveCfg();
+  applyVariant();
+  if (E.variantKey(variant) !== before) {
+    if (!restore2048()) startBoard();
+  }
+  syncSettingsUI();
+}
+
+function setUndoDepth(depth) {
+  cfg2048.undoDepth = depth;
+  saveCfg();
+  trimUndo();
+  syncSettingsUI();
+}
+
+function resetBoardState(){
+  round++; elMap={}; undoStack=[]; armed=null; busy=false;
+  fxKill();
+}
+
+function startBoard(){
+  resetBoardState();
+  uid=0;score=0;moveCount=0;
+  grid=E.mkGrid(N); blocks=E.makeBlocks(variant); charges=E.newCharges(variant);
+  gameWon=gameOver=false; wonAcked=new Set();
+  best=loadBest();
+  spawnTile(grid,blocks);spawnTile(grid,blocks);
+  updateUI();hideOverlay();renderInstant();
 }
 
 function newGame(){
-  uid=0;elMap={};fxParticles=[];
-  if(fxRaf){cancelAnimationFrame(fxRaf);fxRaf=null;}
-  fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
-  grid=mkGrid();score=0;
-  gameWon=gameOver=busy=false; wonAcked=new Set();
-  prevGrid=prevScore=null;
-  best=loadJSON('2048best', 0);
-  spawnTile(grid);spawnTile(grid);
-  updateUI();hideOverlay();renderInstant();
-  $('#undoBtn').disabled=true;
+  startBoard();
+  saveHistory();
 }
 
 function restore2048(){
-  const history=loadJSON('2048-history',[]);
-  if(!history.length) return false;
-  const s=history[history.length-1];
-  if(!s||!s.grid) return false;
-  elMap={};fxParticles=[];
-  if(fxRaf){cancelAnimationFrame(fxRaf);fxRaf=null;}
-  fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
-  grid=s.grid; score=s.score; best=s.best;
-  gameWon=s.gameWon; gameOver=s.gameOver; busy=false;
+  const s=loadSaved();
+  if(!s) return false;
+  resetBoardState();
+  grid=s.grid; score=s.score; best=Math.max(s.best||0,loadBest());
+  blocks=s.blocks||E.mkGrid(N); moveCount=s.moveCount||0;
+  charges=variant.powers?(s.charges||E.newCharges(variant)):null;
+  gameWon=s.gameWon; gameOver=s.gameOver;
   wonAcked=new Set(s.wonAcked||[]);
-  prevGrid=null; prevScore=null;
   uid=0;
   for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]?.id>uid) uid=grid[r][c].id;
   updateUI(); renderInstant();
@@ -699,53 +814,110 @@ function restore2048(){
     gameWon=false;
     checkWin();                    // re-shows the win banner iff a milestone
   }                                //   is reached and not yet acknowledged
-  $('#undoBtn').disabled=true;
   return true;
 }
 
+function snapshot(){
+  return {grid:E.clone(grid),blocks:E.clone(blocks),score,moveCount,charges:charges&&{...charges}};
+}
+function trimUndo(){
+  const limit=cfg2048.undoDepth||500;     // 0 = unlimited (capped to bound memory)
+  if(undoStack.length>limit) undoStack.splice(0,undoStack.length-limit);
+}
+function pushUndo(){ undoStack.push(snapshot()); trimUndo(); }
+
 function doMove(dir){
   if(busy||gameOver) return;
-  const result=computeMove(dir); if(!result) return;
+  if(armed) disarm();
+  const next=E.move(grid,blocks,dir); if(!next) return;
   busy=true;
-  prevGrid=deepClone(grid); prevScore=score;
-  $('#undoBtn').disabled=false;
-  score+=result.gained;
-  if(score>best){best=score;saveJSON('2048best',best);}
+  pushUndo();
+  score+=next.gained; moveCount++;
+  if(score>best){best=score;saveBest();}
+  next.spawns=[];
+  for(let i=0;i<E.SIZES[N].spawn;i++){
+    const at=spawnTile(next.grid,next.blocks);
+    if(at) next.spawns.push(at);
+  }
+  const every=E.rockEvery(variant);
+  next.rock=every&&moveCount%every===0?E.dropRock(next.grid,next.blocks):null;
+  if(charges) charges=E.earn(charges,E.topValue(next.grid)).charges;
   updateUI();
-  const nextGrid=result.newGrid;
-  const sp=spawnTile(nextGrid);
-  animateMove(result.moves,nextGrid,sp,()=>{
-    if(!gameWon) checkWin();
-    if(!hasMoves()) showOverlay(false);
-    saveHistory();
-  });
+  animateMove(next.moves,next,settle);
 }
+
+// Runs once the board is at rest after a move or a power-up.
+function settle(){
+  if(!gameWon) checkWin();
+  if(isStuck()) showOverlay(false);
+  updateUI();
+  saveHistory();
+}
+
+const powersLeft = () => !!charges && ['smash','swap'].some(canUse);
+const isStuck    = () => !E.hasMoves(grid,blocks) && !powersLeft();
 
 function undo(){
-  if(!prevGrid||busy) return;
-  grid=prevGrid;score=prevScore;
-  prevGrid=prevScore=null;
-  gameOver=false;hideOverlay();
+  if(!undoStack.length||busy) return;
+  const s=undoStack.pop();
+  ({grid,blocks,score,moveCount,charges}=s);
+  armed=null;
+  gameOver=gameWon=false;hideOverlay();
   updateUI();renderInstant();
-  $('#undoBtn').disabled=true;
+  saveHistory();
 }
 
-const WIN_MILESTONES=[2048,4096];
+// The goal, then one more milestone at double it.
 function checkWin(){
-  let topVal=0;
-  for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]?.val>topVal) topVal=grid[r][c].val;
-  for(const ms of WIN_MILESTONES){
+  const topVal=E.topValue(grid);
+  for(const ms of [goal,goal*2]){
     if(topVal>=ms&&!wonAcked.has(ms)){gameWon=true;showOverlay(true,ms);return;}
   }
 }
 
-function hasMoves(){
+// ── Power-ups ────────────────────────────────────────────
+// Whether a charge is held and there is something to use it on.
+function canUse(kind){
+  if(!charges||!charges[kind]) return false;
+  let targets=0;
+  for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(E.canTarget(kind,grid,blocks,r,c)) targets++;
+  return targets>=(kind==='swap'?2:1);
+}
+function toggleArm(kind){
+  if(busy||gameOver) return;
+  const same=armed&&armed.kind===kind;
+  armed=same||!canUse(kind)?null:{kind,first:null};
+  markTargets(); updatePlayBar();
+}
+function disarm(){ armed=null; markTargets(); updatePlayBar(); }
+
+function markTargets(){
+  $('.board-wrap').classList.toggle('targeting',!!armed);
+  const mark=(el,r,c)=>{
+    if(!el) return;
+    el.classList.toggle('no-target',!!armed&&!E.canTarget(armed.kind,grid,blocks,r,c));
+    el.classList.toggle('picked',!!(armed&&armed.first&&armed.first[0]===r&&armed.first[1]===c));
+  };
   for(let r=0;r<N;r++) for(let c=0;c<N;c++){
-    if(!grid[r][c]) return true;
-    if(c<N-1&&grid[r][c].val===grid[r][c+1]?.val) return true;
-    if(r<N-1&&grid[r][c].val===grid[r+1][c]?.val) return true;
+    if(grid[r][c]) mark(elMap[grid[r][c].id],r,c);
+    else if(blocks[r][c]) mark($(`#tc .block[data-cell="${r},${c}"]`),r,c);
   }
-  return false;
+}
+
+function targetCell(r,c){
+  if(!armed||busy||!E.canTarget(armed.kind,grid,blocks,r,c)) return;
+  const {kind,first}=armed;
+  if(kind==='swap'&&!first){ armed.first=[r,c]; markTargets(); updatePlayBar(); return; }
+  const next=kind==='smash'?E.smash(grid,blocks,r,c):E.swap(grid,first,[r,c]);
+  if(!next){ armed.first=null; markTargets(); updatePlayBar(); return; }   // tapped the same tile again
+  pushUndo();
+  const val=grid[r][c]?grid[r][c].val:2;
+  charges={...charges,[kind]:charges[kind]-1};
+  grid=next.grid; if(next.blocks) blocks=next.blocks;
+  armed=null;
+  renderInstant(kind==='swap'?[first,[r,c]]:[]);
+  if(kind==='smash'){ fxKill(); spawnFx('shatter',r,c,val); }
+  settle();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -754,9 +926,30 @@ function hasMoves(){
 function updateUI(){
   $('#score').textContent=score.toLocaleString();
   $('#best').textContent =best.toLocaleString();
+  $('#undoBtn').disabled=!undoStack.length;
+  updatePlayBar();
+}
+function updatePlayBar(){
+  const every=E.rockEvery(variant);
+  $('#playBar').hidden=!every&&!charges;
+  $('#powerBtns').hidden=!charges;
+  for(const kind of ['smash','swap']){
+    $(`#${kind}Count`).textContent=charges?charges[kind]:0;
+    $(`#${kind}Btn`).disabled=gameOver||!canUse(kind);
+    $(`#${kind}Btn`).classList.toggle('armed',!!armed&&armed.kind===kind);
+  }
+  let hint='';
+  if(armed) hint=armed.kind==='smash'?'Tap a tile or obstacle to smash it'
+                :armed.first?'Now tap the tile to swap it with':'Tap the first tile to swap';
+  else if(!busy&&!gameOver&&charges&&!E.hasMoves(grid,blocks)) hint='No moves left. Use a power-up!';
+  else if(every){
+    const left=every-moveCount%every;
+    hint=`☄️ Next crate in ${left} move${left===1?'':'s'}`;
+  }
+  if($('#playHint').textContent!==hint) $('#playHint').textContent=hint;
 }
 function showOverlay(won,milestone){
-  $('#bannerTitle').textContent=won?(milestone===4096?'You got 4096! 🔥':'You win! 🎉'):'Game Over';
+  $('#bannerTitle').textContent=won?(milestone>goal?`You got ${milestone}! 🔥`:'You win! 🎉'):'Game Over';
   $('#bannerSub').textContent  =won?`Score: ${score.toLocaleString()}`:'No moves left';
   $('#keepGoingBtn').style.display=won?'block':'none';
   $('#keepGoingBtn').dataset.milestone=milestone||'';
@@ -776,6 +969,7 @@ function hideOverlay(){$('#banner').classList.remove('show');}
 const KEYMAP={ArrowUp:0,w:0,W:0,ArrowRight:1,d:1,D:1,ArrowDown:2,s:2,S:2,ArrowLeft:3,a:3,A:3};
 document.addEventListener('keydown',e=>{
   if(shouldIgnoreGameKeys(e)) return;
+  if(e.key==='Escape'&&armed){disarm();return;}
   if(KEYMAP[e.key]!==undefined){e.preventDefault();doMove(KEYMAP[e.key]);}
 });
 
@@ -797,13 +991,24 @@ document.body.addEventListener('touchend',  e=>{
   else                           doMove(dy>0?2:0);
 },{passive:false});
 
+$('#modeBtn').addEventListener('click',()=>{ $('#settingsPanel').scrollTop=0; openSettings(); });
+$('#smashBtn').addEventListener('click',()=>toggleArm('smash'));
+$('#swapBtn').addEventListener('click',()=>toggleArm('swap'));
+$('#togWild').addEventListener('change',e=>setRules({wild:e.target.checked}));
+$('#togPowers').addEventListener('change',e=>setRules({powers:e.target.checked}));
+$('.board-wrap').addEventListener('click',e=>{
+  if(!armed) return;
+  const box=$('#tc').getBoundingClientRect(), pitch=cellSize()+GAP;
+  targetCell(Math.floor((e.clientY-box.top)/pitch),Math.floor((e.clientX-box.left)/pitch));
+});
+
 window.addEventListener('resize',()=>{resizeFxCanvas();renderInstant();});
 
 // ═══════════════════════════════════════════════════════════
 //  BOOT
 // ═══════════════════════════════════════════════════════════
-buildBg();
+applyVariant();
 buildAnimPicker();
 buildTilePicker();
 resizeFxCanvas();
-if(!restore2048()) newGame();
+if(!restore2048()) startBoard();
