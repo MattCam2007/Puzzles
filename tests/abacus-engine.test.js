@@ -33,7 +33,7 @@ function seededRng(seed) {
   };
 }
 
-const STYLE_NAMES = ['soroban', 'suanpan', 'roman', 'schoty'];
+const STYLE_NAMES = Object.keys(E.STYLES);
 const DIFFICULTIES = ['easy', 'medium', 'hard', 'expert'];
 
 /* ═══════════════════════════════════════════
@@ -57,10 +57,10 @@ section('1. abacusValue / freshState / setValue / maxBoardValue');
 
 for (const style of STYLE_NAMES) {
   const cap = E.maxBoardValue(style);
-  check(`maxBoardValue(${style}): equals 10^rods - 1`, cap === Math.pow(10, E.STYLES[style].rods) - 1);
+  check(`maxBoardValue(${style}): equals base^rods - 1`, cap === Math.pow(E.baseOf(E.STYLES[style]), E.STYLES[style].rods) - 1);
 
   const samples = [0, 1, 9, 10, 99, 5, 50, 12345, cap];
-  for (const n of samples) {
+  for (const n of samples.filter(n => n <= cap)) {
     const st = E.setValue(n, style);
     const back = E.abacusValue(st, style);
     check(`setValue round-trip: ${style} n=${n}`, back === n, `got ${back}`);
@@ -478,7 +478,8 @@ section('15. SHAPES / MATERIALS / FRAMES — catalogues');
 
 section('16. resolveBeadShape — auto maps to each style\'s traditional shape');
 {
-  const traditional = { soroban: 'biconical', suanpan: 'oblate', schoty: 'sphere', roman: 'pebble' };
+  const traditional = { soroban: 'biconical', suanpan: 'oblate', schoty: 'sphere', roman: 'pebble',
+    soroban5: 'biconical', school: 'sphere', nepo: 'pebble', binary: 'barrel' };
   for (const style of STYLE_NAMES) {
     const got = E.resolveBeadShape(style, 'auto');
     check(`resolveBeadShape(${style}, 'auto') -> ${traditional[style]}`, got === traditional[style], `got ${got}`);
@@ -494,6 +495,115 @@ section('16. resolveBeadShape — auto maps to each style\'s traditional shape')
     check(`resolveBeadShape(${style}, 'auto') result is a real catalogued shape`,
       shapeIds.has(E.resolveBeadShape(style, 'auto')));
   }
+}
+
+/* ═══════════════════════════════════════════
+   WORKING, COACH, LAYOUT, MODES, LESSONS
+═══════════════════════════════════════════ */
+section('17. buildTrack — totals to show for each kind of working');
+{
+  const tos = (q, w) => E.buildTrack(q, w).map(t => t.to).join(',');
+  const add = E.makeQuestion('add', [27, 35, 14]);
+  check('numbers: running totals', tos(add, 'numbers') === '27,62,76', tos(add, 'numbers'));
+  check('digits: every digit, biggest place first', tos(add, 'digits') === '27,57,62,72,76', tos(add, 'digits'));
+  check('answer: only the end', tos(add, 'answer') === '76');
+  check('sub digits', tos(E.makeQuestion('sub', [62, 35]), 'digits') === '62,32,27');
+  check('mul swaps right to left', tos(E.makeQuestion('mul', [23, 14]), 'digits') === '23,62,322');
+  check('div takes away left to right', tos(E.makeQuestion('div', [322, 14]), 'digits') === '322,62,23');
+
+  const rng = seededRng(99);
+  let bad = '';
+  for (let k = 0; k < 4000 && !bad; k++) {
+    const style = STYLE_NAMES[k % STYLE_NAMES.length];
+    const cfg = { style, difficulty: DIFFICULTIES[k % 4 ? (k >> 3) % 4 : 0], chainLen: 2 + k % 5,
+      ops: { add: true, sub: true, mul: true, div: true } };
+    const q = E.genQuestion(cfg, rng), cap = E.maxBoardValue(style);
+    const end = E.buildTrack(q, 'digits').pop().to;
+    if (end !== q.answer || q.steps.length !== q.nums.length) bad = `${style} ${q.text} ends at ${end}`;
+    if (E.questionPeak(q) > cap) bad = `${style} ${q.text} peaks at ${E.questionPeak(q)}`;
+    if (q.steps.some(t => t.to < 0 || !Number.isInteger(t.to) || t.subs.some(x => x.to < 0))) bad = `${style} ${q.text} leaves the board`;
+  }
+  check('every generated question can be worked on its board', !bad, bad);
+}
+
+section('18. nextMove — the coach always arrives, one digit at a time');
+{
+  const move = (from, to, style = 'soroban') => E.nextMove(E.setValue(from, style), style, to);
+  check('direct', move(1, 3).kind === 'direct');
+  check('friend of five', /\+4 = \+5 − 1/.test(move(3, 7).text), move(3, 7).text);
+  check('friend of ten', /\+8 = \+10 − 2/.test(move(6, 14).text), move(6, 14).text);
+  check('borrow', /−8 = −10 \+ 2/.test(move(13, 5).text), move(13, 5).text);
+  check('base 20 carry', /\+8 = \+20 − 12/.test(move(15, 23, 'nepo').text), move(15, 23, 'nepo').text);
+  check('nothing to do', move(5, 5) === null);
+  check('overfull suanpan rod is traded up',
+    E.nextMove(E.freshState('suanpan').fill({ h: 2, e: 2 }, 8), 'suanpan', 12).kind === 'exchange');
+
+  const rng = seededRng(7);
+  let bad = '';
+  for (let k = 0; k < 6000 && !bad; k++) {
+    const style = STYLE_NAMES[k % STYLE_NAMES.length], S = E.STYLES[style];
+    const cap = Math.min(E.maxBoardValue(style), 99999), to = Math.floor(rng() * (cap + 1));
+    // start from any physical bead position, not just tidy ones
+    let state = E.freshState(style).map((r, i) => i < S.rods - 3 ? r : S.kind === 'vertical'
+      ? { h: Math.floor(rng() * (S.heaven + 1)), e: Math.floor(rng() * (S.earth + 1)) } : Math.floor(rng() * (S.beads + 1)));
+    const from = JSON.stringify(state);
+    let n = 0, m;
+    while ((m = E.nextMove(state, style, to)) && n++ < 40) {
+      if (!m.changed.length) { bad = `${style} ${from} -> ${to}: a move with no beads`; break; }
+      state = m.after;
+    }
+    if (!bad && E.abacusValue(state, style) !== to) bad = `${style} ${from} -> ${to}: ended at ${E.abacusValue(state, style)}`;
+  }
+  check('reaches any target from any bead position on every style', !bad, bad);
+}
+
+section('19. fitLayout / resizeState');
+{
+  const opts = { rods: 'auto', min: 9, max: 46 };
+  for (const style of STYLE_NAMES) for (const [w, h] of [[360, 560], [826, 290], [1250, 540], [330, 380]]) {
+    const f = E.fitLayout(style, w, h, opts), S = f.S, u = E.styleUnits(style, { [style]: S });
+    check(`fitLayout(${style}, ${w}x${h}): fits`, u.w * f.unit <= w + 0.5 && u.h * f.unit <= h + 0.5, `${u.w * f.unit}x${u.h * f.unit}`);
+    check(`fitLayout(${style}): rods within limits`, S.rods >= S.minRods && S.rods <= S.maxRods);
+    check(`fitLayout(${style}): keeps the digits asked for`,
+      E.fitLayout(style, w, h, Object.assign({}, opts, { minRods: S.maxRods })).S.rods >= Math.min(S.rods, S.maxRods));
+  }
+  check('auto drops rods on a phone', E.fitLayout('soroban', 360, 560, opts).S.rods < 9);
+  check('auto keeps all rods on a desktop', E.fitLayout('soroban', 1250, 540, opts).S.rods === 9);
+  check('explicit rods win', E.fitLayout('soroban', 360, 560, { rods: 13, min: 9, max: 46 }).S.rods === 13);
+  check('explicit rods never hide digits', E.fitLayout('soroban', 360, 560, { rods: 5, minRods: 7, min: 9, max: 46 }).S.rods === 7);
+  check('STYLES is not mutated', E.STYLES.soroban.beadH === 1 && E.STYLES.soroban.rods === 9);
+
+  const map = n => ({ soroban: Object.assign({}, E.STYLES.soroban, { rods: n }) });
+  const grown = E.resizeState(E.setValue(1234, 'soroban', map(5)), 9, E.STYLES.soroban);
+  check('resizeState: growing keeps the value', E.abacusValue(grown, 'soroban') === 1234);
+  check('resizeState: shrinking keeps the value',
+    E.abacusValue(E.resizeState(grown, 5, E.STYLES.soroban), 'soroban', map(5)) === 1234);
+}
+
+section('20. genRead / modes / lessons / bests');
+{
+  const rng = seededRng(5);
+  for (const style of STYLE_NAMES) for (const difficulty of DIFFICULTIES) for (let k = 0; k < 40; k++) {
+    const q = E.genRead({ style, difficulty }, rng), cap = E.maxBoardValue(style);
+    check(`genRead(${style}, ${difficulty})`, q.choices.length === 4 && new Set(q.choices).size === 4 &&
+      q.choices.includes(q.answer) && q.choices.every(x => x > 0 && x <= cap), JSON.stringify(q));
+  }
+  for (const m of E.MODES) check(`migrateCfg keeps mode ${m.id}`, E.migrateCfg({ mode: m.id }).mode === m.id);
+  check('migrateCfg: old saves get number-by-number working', E.migrateCfg({ mode: 'trial' }).working === 'numbers');
+  check('migrateCfg: unknown style falls back', E.migrateCfg({ style: 'zzz' }).style === 'soroban');
+
+  for (const style of STYLE_NAMES) {
+    const S = E.STYLES[style], small = Math.pow(E.baseOf(S), S.minRods) - 1;
+    for (const l of E.lessonsFor(style)) for (const task of l.tasks) {
+      const q = E.lessonQuestion(task, style);
+      check(`lesson ${style}/${l.id} ${q.text} fits the smallest board`,
+        E.questionPeak(q) <= small && q.steps.every(t => Number.isInteger(t.to) && t.to >= 0));
+    }
+  }
+
+  const base = { difficulty: 'easy', trialSecs: 60, chainLen: 2, ops: { add: true } };
+  const keys = ['trial', 'sprint', 'survival'].flatMap(mode => E.WORKING.map(working => E.bestKey(Object.assign({ mode, working }, base))));
+  check('bestKey: modes and working never share a best', new Set(keys).size === keys.length, keys.join(' '));
 }
 
 /* ── summary ── */

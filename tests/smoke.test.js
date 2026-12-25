@@ -425,7 +425,7 @@ async function main() {
       // fire after New Game and silently swap the question the user is
       // now looking at.
       const d1 = await page.evaluate(async () => {
-        cfg.style = 'soroban'; cfg.mode = 'practice'; cfg.requireCheck = true; saveCfg();
+        cfg.style = 'soroban'; cfg.mode = 'practice'; cfg.requireCheck = true; cfg.working = 'answer'; saveCfg();
         startGame();
         const S = E.STYLES[cfg.style];
         String(question.answer).padStart(S.rods, '0').split('').forEach((d, i) => {
@@ -581,7 +581,7 @@ async function main() {
       // button is visible, and setting the correct value auto-advances
       // with no click at all.
       const a16 = await page.evaluate(async () => {
-        cfg.mode = 'practice'; cfg.requireCheck = false; saveCfg();
+        cfg.mode = 'practice'; cfg.requireCheck = false; cfg.working = 'answer'; saveCfg();
         startGame();
         const checkHidden = document.getElementById('checkBtn').classList.contains('hidden');
         const before = question.text;
@@ -614,7 +614,7 @@ async function main() {
       // resolving to each style's traditional default.
       const combos = await page.evaluate(() => {
         const out = [];
-        for (const style of ['soroban', 'suanpan', 'roman', 'schoty']) {
+        for (const style of Object.keys(E.STYLES)) {
           for (const shape of E.SHAPES.map(s => s.id)) {
             for (const material of E.MATERIALS.map(m => m.id)) {
               cfg.style = style; cfg.beadShape = shape; cfg.beadMaterial = material; saveCfg();
@@ -799,7 +799,7 @@ async function main() {
       await page.goto(`${baseUrl}/abacus.html`, { waitUntil: 'domcontentloaded' });
 
       const viewports = [[844, 390], [390, 844], [1280, 800]];
-      const styles = ['soroban', 'suanpan', 'roman', 'schoty'];
+      const styles = ['soroban', 'soroban5', 'suanpan', 'schoty', 'school', 'roman', 'nepo', 'binary'];
 
       for (const style of styles) {
         for (const [w, h] of viewports) {
@@ -841,8 +841,200 @@ async function main() {
           if (w === 844 && h === 390) {
             report(`${name}: ${label} bead >= 28px`, m.minBead >= 28, `minBead=${m.minBead.toFixed(1)}`);
           }
+          // portrait phones: finger-sized beads (roman pebbles and ten-bead
+          // wires are limited by the width of the screen)
+          if (isPortraitPhone) {
+            const need = style === 'roman' || style === 'schoty' || style === 'school' ? 22 : 34;
+            report(`${name}: ${label} bead >= ${need}px`, m.minBead >= need, `minBead=${m.minBead.toFixed(1)}`);
+          }
         }
       }
+    });
+
+    await runPageSuite(browser, baseUrl, 'abacus-play', async (page) => {
+      const name = 'abacus-play';
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${baseUrl}/abacus.html`, { waitUntil: 'domcontentloaded' });
+      // start(cfg, op, nums): begin a mode, optionally with a fixed question
+      await page.evaluate(() => {
+        window.start = (over, op, nums) => {
+          Object.assign(cfg, { style: 'soroban', mode: 'practice', working: 'numbers', requireCheck: false, autoClear: true }, over);
+          saveCfg(); startGame();
+          if (op) { question = E.makeQuestion(op, nums, E.baseOf(curS())); setTrack(0); updateQuestionUI(); saveGameState(); }
+        };
+        window.put = n => { rodState = stateFor(n); onBeadMoved(); };
+        window.wait = ms => new Promise(r => setTimeout(r, ms));
+        window.feedback = () => document.getElementById('feedback').textContent;
+      });
+
+      // every number has to be worked, in order
+      const steps = await page.evaluate(async () => {
+        start({}, 'add', [27, 35, 14]);
+        put(76); await wait(600);
+        const jumped = { idx: trackIdx, solved, msg: feedback() };
+        put(27); const a = trackIdx;
+        put(62); const b = trackIdx;
+        put(76); await wait(600);
+        return { jumped, a, b, solved };
+      });
+      report(`${name}: jumping to the final answer is not accepted`,
+        steps.jumped.idx === 0 && steps.jumped.solved === 0 && /final answer/.test(steps.jumped.msg), JSON.stringify(steps));
+      report(`${name}: working each number solves the question`, steps.a === 1 && steps.b === 2 && steps.solved === 1, JSON.stringify(steps));
+
+      const digits = await page.evaluate(async () => {
+        start({ working: 'digits' }, 'add', [27, 35]);
+        put(27); const totals = track.map(t => t.to);
+        put(62); await wait(600); const skipped = solved;
+        put(27); put(57); put(62); await wait(600);
+        return { totals, skipped, solved };
+      });
+      report(`${name}: digit working needs every digit`,
+        digits.skipped === 0 && digits.solved === 1, JSON.stringify(digits));
+
+      // a reload mid-question keeps the finished steps
+      await page.evaluate(() => { start({}, 'add', [27, 35, 14]); put(27); });
+      const beforeReload = await page.evaluate(() => [trackIdx, abacusValue(), question.text].join('|'));
+      const helpers = await page.evaluate(() => [start, put, wait, feedback].map(String));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.evaluate(src => ['start', 'put', 'wait', 'feedback'].forEach((n, i) => { window[n] = (0, eval)('(' + src[i] + ')'); }), helpers);
+      const afterReload = await page.evaluate(() => [trackIdx, abacusValue(), question.text].join('|'));
+      report(`${name}: step progress survives reload`, beforeReload === afterReload && beforeReload.startsWith('1|27'), `${beforeReload} vs ${afterReload}`);
+
+      const redo = await page.evaluate(() => { put(999); document.getElementById('redoBtn').click(); return abacusValue(); });
+      report(`${name}: redo returns to the last right total`, redo === 27, `got ${redo}`);
+
+      // Check button walks the steps too
+      const checks = await page.evaluate(() => {
+        start({ requireCheck: true }, 'add', [3, 4]);
+        put(3); const before = trackIdx; document.getElementById('checkBtn').click();
+        return { before, after: trackIdx };
+      });
+      report(`${name}: Check confirms one step at a time`, checks.before === 0 && checks.after === 1, JSON.stringify(checks));
+
+      // Hint: explain first, play second, and don't score the question
+      const hinted = await page.evaluate(async () => {
+        start({}, 'add', [4, 3]);
+        put(4);
+        const btn = document.getElementById('hintBtn');
+        btn.click();
+        const lit = document.querySelectorAll('.bead.hint').length, v1 = abacusValue(), msg = feedback();
+        btn.click(); const v2 = abacusValue();
+        await wait(600);
+        return { lit, v1, msg, v2, solved, moved: trackIdx };
+      });
+      report(`${name}: hint explains, then plays the move, unscored`,
+        hinted.lit === 3 && hinted.v1 === 4 && /\+3 = \+5 − 2/.test(hinted.msg) && hinted.v2 === 7 && hinted.solved === 0, JSON.stringify(hinted));
+
+      // every lesson on every style can be finished by following Show me
+      const lessons = await page.evaluate(() => {
+        const bad = [];
+        for (const style of Object.keys(E.STYLES)) for (const l of E.lessonsFor(style)) {
+          start({ mode: 'learn', style, lesson: l.id });
+          let guard = 0;
+          while (!gameOver && guard++ < 400) {
+            if (flowTimer) { clearTimeout(flowTimer); flowTimer = null; finishQuestion(); afterQuestion(); continue; }
+            if (!document.querySelector('.bead.hint')) { bad.push(`${style}/${l.id}: nothing lit`); break; }
+            hint();
+          }
+          if (!gameOver) bad.push(`${style}/${l.id}: stuck at ${question.text}`);
+        }
+        return bad;
+      });
+      report(`${name}: every lesson completes on every style`, lessons.length === 0, lessons.slice(0, 5).join('; '));
+      const ticks = await page.evaluate(() => { openLessons(); const n = document.querySelectorAll('.lesson-row').length;
+        const done = [...document.querySelectorAll('.lesson-row .tick')].filter(t => t.textContent).length;
+        document.getElementById('guideCloseBtn').click(); return { n, done }; });
+      report(`${name}: finished lessons are ticked`, ticks.n > 0 && ticks.n === ticks.done, JSON.stringify(ticks));
+
+      const flash = await page.evaluate(async () => {
+        start({ mode: 'flash', flashMs: 60, chainLen: 3 });
+        const early = flashing;
+        put(question.answer); await wait(500);
+        const during = solved;
+        await wait(1300);           // 900 lead-in + 3 × 210
+        const text = document.getElementById('questionText').textContent;
+        await wait(500);
+        return { early, during, text, solved, ended: !flashing || solved === 1 };
+      });
+      report(`${name}: flash shows numbers, then accepts the total`,
+        flash.early && flash.during === 0 && flash.solved === 1, JSON.stringify(flash));
+
+      const read = await page.evaluate(async () => {
+        const out = {};
+        start({ mode: 'read' });
+        const v = abacusValue();
+        out.shown = v === question.answer && document.getElementById('readout').classList.contains('hidden');
+        const pick = ok => [...document.querySelectorAll('.choice')].find(b => (b.textContent === fmt(question.answer)) === ok).click();
+        out.count = document.querySelectorAll('.choice').length;
+        pick(true); await wait(900); out.first = solved;
+        pick(false); pick(true); await wait(900); out.second = solved;
+        return out;
+      });
+      report(`${name}: read beads scores first tries only`,
+        read.shown && read.count === 4 && read.first === 1 && read.second === 1, JSON.stringify(read));
+      const box = await page.locator('.bead').first().boundingBox();
+      const lockedBefore = await page.evaluate(() => abacusValue());
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.keyboard.press('9');
+      report(`${name}: read beads locks the board`, lockedBefore === await page.evaluate(() => abacusValue()));
+
+      const callout = await page.evaluate(() => {
+        start({ mode: 'callout' }, 'add', [27, 35]);
+        const t = document.getElementById('questionText');
+        const a = t.textContent; put(27);
+        return [a, t.textContent];
+      });
+      report(`${name}: call-out reveals one number at a time`, callout[0] === '27' && callout[1] === '+ 35', JSON.stringify(callout));
+
+      const sprint = await page.evaluate(() => {
+        start({ mode: 'sprint' });
+        for (let i = 0; i < 30 && !gameOver; i++) {
+          track.slice().forEach(t => put(t.to));
+          clearTimeout(flowTimer); flowTimer = null; finishQuestion(); afterQuestion();
+        }
+        return { gameOver, solved, title: document.getElementById('overlayTitle').textContent, best: loadJSON('abacus-best', {})[bestKey()] };
+      });
+      report(`${name}: sprint ends after ten and saves a time`,
+        sprint.gameOver && sprint.solved === 10 && /Finished/.test(sprint.title) && typeof sprint.best === 'number', JSON.stringify(sprint));
+
+      const survival = await page.evaluate(() => {
+        start({ mode: 'survival', difficulty: 'easy' }, 'add', [2, 3]);
+        const from = trialLeft; put(2);
+        return { from, to: trialLeft };
+      });
+      report(`${name}: survival adds time for a finished number`, survival.from === 30 && survival.to === 34, JSON.stringify(survival));
+
+      // rotating the phone changes the rod count but never the value or step
+      await page.evaluate(() => { start({}, 'add', [27, 35]); put(27); });
+      const portrait = await page.evaluate(() => [rodState.length, abacusValue(), trackIdx]);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForTimeout(150);
+      const landscape = await page.evaluate(() => [rodState.length, abacusValue(), trackIdx, document.querySelectorAll('.rod').length]);
+      report(`${name}: rotating keeps value and step`, landscape[0] > portrait[0] && landscape[0] === landscape[3] &&
+        landscape[1] === 27 && landscape[2] === 1, `${portrait} -> ${landscape}`);
+
+      // nothing in the chrome is cut off or overlapping on phones, any mode
+      const cut = [];
+      for (const [w, h] of [[390, 844], [360, 640], [844, 390], [667, 375]]) {
+        await page.setViewportSize({ width: w, height: h });
+        for (const mode of ['learn', 'practice', 'read', 'trial', 'flash', 'freestyle']) {
+          const bad = await page.evaluate(m => {
+            start({ mode: m, difficulty: 'expert', chainLen: 4 });
+            const els = [...document.querySelectorAll('.header-right > *, .board-top-bar button, .board-top-bar select, .action-row button, #readout')]
+              .filter(e => e.offsetParent && !e.closest('.puzzle-dropdown'));
+            const rects = els.map(e => [e, e.getBoundingClientRect()]);
+            const out = rects.filter(([, r]) => r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1).map(([e]) => 'off:' + (e.id || e.className));
+            rects.forEach(([a, r], i) => rects.slice(i + 1).forEach(([b, q]) => {
+              if (!a.contains(b) && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1)
+                out.push(`overlap:${a.id || a.className}/${b.id || b.className}`);
+            }));
+            rects.filter(([e, r]) => e.tagName === 'BUTTON' && !e.classList.contains('op-chip') && r.height < 35).forEach(([e]) => out.push('small:' + e.id));
+            return out;
+          }, mode);
+          bad.forEach(b => cut.push(`${mode}@${w}x${h} ${b}`));
+        }
+      }
+      report(`${name}: phone controls fit, don't overlap and are tappable`, cut.length === 0, cut.slice(0, 8).join('; '));
     });
 
     await runPageSuite(browser, baseUrl, 'logic', async (page) => {
