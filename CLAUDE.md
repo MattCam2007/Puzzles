@@ -480,6 +480,9 @@ so defaults stay authentic while every explicit choice still applies everywhere.
 
 - **Sizes come from `E.SIZES`** in `js/sudoku-engine.js` (box shape + clue targets); the size picker,
   numpad and grid tracks all follow it. In `js/sudoku.js` use `N` and `geo` (`peers`, `boxOf`), never 9 or 3.
+- **`N` is the grid's side, `geo.n` the number of values.** They differ for Samurai (21 and 9: five 9×9s in
+  `SIZES[21].boards`). Squares on no board have `geo.isCell[i] === 0` and always hold 0. A value is finished
+  at `geo.each` copies. Find related cells with `geo.peers`, never by comparing rows and columns.
 - **Values are always 1…N; symbols are only drawing.** Add a set to `E.SYMBOLS` with `text(v)` or
   `svg(v)` covering 1–25 and it appears in settings. Draw values with `symbolHTML(v)`, never `textContent`.
 - **Boards above 9×9 never need guessing**: `ruleFor()` picks the logic a puzzle must yield to.

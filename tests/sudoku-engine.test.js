@@ -25,8 +25,7 @@ function seededRng(seed) {
 }
 
 /* Checked straight from the rules of the game, not the engine's own geometry. */
-function validGrid(n, g) {
-  const { br, bc } = E.SIZES[n];
+function validBoard(n, br, bc, g) {
   const full = s => s.size === n && Math.min(...s) === 1 && Math.max(...s) === n;
   for (let i = 0; i < n; i++) {
     const row = new Set(), col = new Set(), box = new Set();
@@ -39,12 +38,18 @@ function validGrid(n, g) {
   }
   return true;
 }
+function validGrid(side, g) {
+  const { br, bc, n = side, boards = [[0, 0]] } = E.SIZES[side];
+  return boards.every(([r, c]) =>
+    validBoard(n, br, bc, g.slice(r, r + n).map(row => row.slice(c, c + n))));
+}
 const toRows = (n, flat) => Array.from({ length: n }, (_, r) => flat.slice(r * n, r * n + n));
 
 for (const n of Object.keys(E.SIZES).map(Number)) {
-  const { br, bc, clues } = E.SIZES[n];
-  check(`${n}: a box holds every value`, br * bc === n);
-  for (let seed = 1; seed <= 5; seed++) {
+  const { br, bc, clues, n: values = n, label } = E.SIZES[n];
+  const total = E.geometry(n).size;
+  check(`${n}: a box holds every value`, br * bc === values);
+  if (!label) for (let seed = 1; seed <= 5; seed++) {
     check(`${n}: pattern grid ${seed}`, validGrid(n, toRows(n, E.patternGrid(n, seededRng(seed)))));
   }
   for (const d of ['easy', 'medium', 'hard', 'expert']) {
@@ -54,7 +59,7 @@ for (const n of Object.keys(E.SIZES).map(Number)) {
       const given = flat.filter(Boolean).length;
       check(`${id}: solution is valid`, validGrid(n, p.solution));
       check(`${id}: givens match the solution`, flat.every((v, i) => !v || v === p.solution.flat()[i]));
-      check(`${id}: clue count`, given >= clues[d] && given < n * n * 0.7, `${given}`);
+      check(`${id}: clue count`, given >= clues[d] && given < total * 0.7, `${given}`);
       // plain search double-checks the clever eliminations, except on 25×25
       // expert, where it can't finish in any reasonable time without them
       const count = E.countSolutions(n, flat, n === 25 && d === 'expert' ? 'locked' : 'singles');
@@ -65,6 +70,15 @@ for (const n of Object.keys(E.SIZES).map(Number)) {
     }
   }
 }
+// Samurai: five 9×9s sharing four boxes
+const sam = E.geometry(21);
+check('samurai: 369 cells, each value 41 times', sam.size === 369 && sam.each === 41);
+check('samurai: 90 lines and 41 boxes', sam.units.length === 131);
+check('samurai: shared cells answer to both boards', sam.peers[7 * 21 + 7].length === 8 + 12 + 12
+  && sam.peers[0].length === 20 && sam.peers[10 * 21 + 10].length === 20, String(sam.peers[7 * 21 + 7].length));
+check('samurai: gaps stay empty', E.makePuzzle(21, 'easy', seededRng(9)).solution
+  .every((row, r) => row.every((v, c) => (v === 0) === !sam.isCell[r * 21 + c])));
+
 check('countSolutions sees more than one', E.countSolutions(9, Array(81).fill(0)) === 2);
 check('countSolutions sees none', E.countSolutions(4, [1, 1, ...Array(14).fill(0)]) === 0);
 

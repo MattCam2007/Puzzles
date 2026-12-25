@@ -19,6 +19,11 @@
      br × bc : rows and columns in one box
      clues   : givens to aim for. The digger stops there, or earlier when
                nothing more can go without breaking the solving rule below.
+     Keyed by the side of the whole grid, which is also how many values there
+     are, except where several boards overlap:
+     n       : values, i.e. the side of one board (default: the key)
+     boards  : top-left [row, col] of each board (default: one, filling the grid)
+     label   : name for the size picker (default: side × side)
   ═══════════════════════════════════════════ */
   const SIZES = {
     4:  { br: 2, bc: 2, clues: { easy: 8,   medium: 6,   hard: 5,   expert: 4 } },
@@ -27,50 +32,65 @@
     12: { br: 3, bc: 4, clues: { easy: 84,  medium: 70,  hard: 58,  expert: 40 } },
     16: { br: 4, bc: 4, clues: { easy: 156, medium: 134, hard: 114, expert: 80 } },
     25: { br: 5, bc: 5, clues: { easy: 400, medium: 360, hard: 325, expert: 275 } },
+    // five 9×9s: the middle one shares a corner box with each of the others
+    21: { br: 3, bc: 3, n: 9, label: 'Samurai',
+          boards: [[0, 0], [0, 12], [6, 6], [12, 0], [12, 12]],
+          clues: { easy: 190, medium: 160, hard: 135, expert: 100 } },
   };
 
   /* How a puzzle must be solvable at each difficulty:
        'singles' only ever "one symbol fits here" / "one place for this symbol"
        'locked'  also box–line eliminations and pairs
        'unique'  exactly one solution, by any means
-     Boards above 9×9 never need guesswork: a wrong guess there costs an hour. */
-  function ruleFor(n, difficulty) {
+     Grids above 9×9 never need guesswork: a wrong guess there costs an hour. */
+  function ruleFor(side, difficulty) {
     if (difficulty === 'easy' || difficulty === 'medium') return 'singles';
-    if (n <= 9) return 'unique';
+    if (side <= 9) return 'unique';
     return difficulty === 'expert' ? 'locked' : 'singles';
   }
 
+  /* Cells are numbered row by row over the whole side × side grid. Squares that
+     belong to no board (Samurai has some) are in `isCell` as 0; they have no
+     units or peers, and always hold 0 in puzzles and solutions. */
   const geoCache = {};
-  function geometry(n) {
-    if (geoCache[n]) return geoCache[n];
-    const { br, bc } = SIZES[n];
-    const boxOf = (r, c) => Math.floor(r / br) * br + Math.floor(c / bc);
-    const rows = [], cols = [], boxes = [];
-    for (let i = 0; i < n; i++) { rows.push([]); cols.push([]); boxes.push([]); }
-    for (let i = 0; i < n * n; i++) {
-      const r = Math.floor(i / n), c = i % n;
-      rows[r].push(i); cols[c].push(i); boxes[boxOf(r, c)].push(i);
+  function geometry(side) {
+    if (geoCache[side]) return geoCache[side];
+    const { br, bc, n = side, boards = [[0, 0]] } = SIZES[side];
+    const boxOf = (r, c) => Math.floor(r / br) * (side / bc) + Math.floor(c / bc);
+    const units = [], crossings = [], boxSeen = new Set();
+    for (const [r0, c0] of boards) {
+      const rows = [], cols = [], boxes = new Map();
+      for (let i = 0; i < n; i++) { rows.push([]); cols.push([]); }
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        const i = (r0 + r) * side + c0 + c, b = boxOf(r0 + r, c0 + c);
+        rows[r].push(i); cols[c].push(i);
+        if (!boxes.has(b)) boxes.set(b, []);
+        boxes.get(b).push(i);
+      }
+      units.push(...rows, ...cols);
+      for (const [b, box] of boxes) {
+        if (!boxSeen.has(b)) units.push(box);      // overlapping boards share boxes
+        boxSeen.add(b);
+        // every place a line passes through the box, and what each has left over
+        for (const line of [...rows, ...cols]) {
+          const shared = line.filter(i => box.includes(i));
+          if (shared.length) crossings.push({
+            shared,
+            restLine: line.filter(i => !shared.includes(i)),
+            restBox: box.filter(i => !shared.includes(i)),
+          });
+        }
+      }
     }
-    const peers = [];
-    for (let i = 0; i < n * n; i++) {
-      const r = Math.floor(i / n), c = i % n;
-      const s = new Set([...rows[r], ...cols[c], ...boxes[boxOf(r, c)]]);
-      s.delete(i);
-      peers.push([...s]);
-    }
-    // every place a line passes through a box, and what each has left over
-    const crossings = [];
-    for (const line of [...rows, ...cols]) for (const box of boxes) {
-      const shared = line.filter(i => box.includes(i));
-      if (shared.length) crossings.push({
-        shared,
-        restLine: line.filter(i => !shared.includes(i)),
-        restBox: box.filter(i => !shared.includes(i)),
-      });
-    }
-    return geoCache[n] = {
-      n, br, bc, full: (1 << n) - 1, boxOf, peers, crossings,
-      units: [...rows, ...cols, ...boxes],
+    const peerSets = Array.from({ length: side * side }, () => new Set());
+    for (const u of units) for (const i of u) for (const j of u) if (i !== j) peerSets[i].add(j);
+    const peers = peerSets.map(p => [...p]);
+    const isCell = Uint8Array.from(peers, p => p.length ? 1 : 0);
+    const size = isCell.reduce((a, b) => a + b, 0);
+    return geoCache[side] = {
+      side, n, br, bc, boards, full: (1 << n) - 1, boxOf, peers, crossings, units, isCell,
+      size,                  // playable cells
+      each: size / n,        // times each value appears in a finished grid
     };
   }
 
@@ -86,7 +106,8 @@
   }
 
   function fromCells(geo, cells) {
-    return Int32Array.from(cells, v => v ? 1 << (v - 1) : geo.full);
+    // a square on no board counts as already filled; with no peers it does nothing
+    return Int32Array.from(cells, (v, i) => v ? 1 << (v - 1) : geo.isCell[i] ? geo.full : 1);
   }
 
   /* Run the rules to a standstill. False on a contradiction. `done` marks the
@@ -172,7 +193,7 @@
         if (k < bestCount) { bestCount = k; best = i; }
       }
       if (best < 0) {
-        found.push(Array.from(cand, m => 32 - Math.clz32(m)));
+        found.push(Array.from(cand, (m, i) => geo.isCell[i] ? 32 - Math.clz32(m) : 0));
         return true;
       }
       let options = [];
@@ -190,8 +211,8 @@
     return go(cand, new Uint8Array(cand.length)) ? found : null;
   }
 
-  function countSolutions(n, cells, rule = 'singles', limit = 2, budget = 1e5) {
-    const geo = geometry(n);
+  function countSolutions(side, cells, rule = 'singles', limit = 2, budget = 1e5) {
+    const geo = geometry(side);
     const found = search(geo, fromCells(geo, cells), limit, budget, null, rule);
     return found ? found.length : -1;            // -1: gave up
   }
@@ -210,14 +231,15 @@
 
   /* A random full grid. Searching from an empty board gives the most varied
      grids but can wander off on 25×25, so it gets a few short tries before
-     falling back to shuffling a known-good pattern. */
-  function solvedGrid(n, rng) {
-    const geo = geometry(n);
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const found = search(geo, new Int32Array(n * n).fill(geo.full), 1, n * n, rng);
+     falling back to shuffling a known-good pattern. Overlapping 9×9s have no
+     such pattern, but rarely need a second try, so they just keep going. */
+  function solvedGrid(side, rng) {
+    const geo = geometry(side), empty = fromCells(geo, Array(side * side).fill(0));
+    for (let attempt = 0; attempt < 6 || geo.boards.length > 1; attempt++) {
+      const found = search(geo, empty.slice(), 1, side * side, rng);
       if (found) return found[0];
     }
-    return patternGrid(n, rng);
+    return patternGrid(side, rng);
   }
 
   function patternGrid(n, rng) {
@@ -235,14 +257,15 @@
     return out;
   }
 
-  /* → { n, puzzle, solution } as rows of values, 0 = empty */
-  function makePuzzle(n, difficulty, rng = Math.random) {
-    const geo = geometry(n), rule = ruleFor(n, difficulty);
-    const solution = solvedGrid(n, rng), cells = [...solution];
-    const target = SIZES[n].clues[difficulty];
-    let clues = n * n;
+  /* → { side, puzzle, solution } as rows of values, 0 = empty */
+  function makePuzzle(side, difficulty, rng = Math.random) {
+    const geo = geometry(side), rule = ruleFor(side, difficulty);
+    const solution = solvedGrid(side, rng), cells = [...solution];
+    const target = SIZES[side].clues[difficulty];
+    let clues = geo.size;
     for (const i of shuffled(cells.keys(), rng)) {
       if (clues <= target) break;
+      if (!geo.isCell[i]) continue;
       const v = cells[i];
       cells[i] = 0;
       let ok;
@@ -258,8 +281,8 @@
       }
       if (ok) clues--; else cells[i] = v;
     }
-    const toRows = flat => Array.from({ length: n }, (_, r) => flat.slice(r * n, r * n + n));
-    return { n, puzzle: toRows(cells), solution: toRows(solution) };
+    const toRows = flat => Array.from({ length: side }, (_, r) => flat.slice(r * side, (r + 1) * side));
+    return { side, puzzle: toRows(cells), solution: toRows(solution) };
   }
 
   /* ═══════════════════════════════════════════
@@ -361,7 +384,7 @@
 
   return {
     SIZES, SYMBOLS, geometry, ruleFor, popcount,
-    solvableBy: (n, cells, rule) => solvableBy(geometry(n), cells, rule),
+    solvableBy: (side, cells, rule) => solvableBy(geometry(side), cells, rule),
     countSolutions, solvedGrid, patternGrid, makePuzzle, textWidth,
   };
 });

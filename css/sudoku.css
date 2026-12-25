@@ -144,6 +144,13 @@ body.big-board { --bar: 640px; }
   border-radius: var(--radius);
 }
 
+/* Samurai: the space between the boards stays clear */
+.board.many { background: none; isolation: isolate; }
+.backdrop {
+  z-index: -1; margin: calc(var(--gap) * -1); border-radius: var(--radius); pointer-events: none;
+  background: color-mix(in srgb, var(--ground) var(--board-alpha), transparent);
+}
+
 /* ── CELLS ──
    --base is what the cell is; --hl / --hl-amt is the state tinting it. States
    only ever tint the base, so givens stay distinct from entries under any
@@ -317,7 +324,9 @@ body.side {
 .side .difficulty-select { padding: 8px 22px 8px 8px; background-position: right 7px center; }
 @media (max-width: 480px) {
   .btn-label { display: none; }
-  .board-top-left, .board-top-bar { gap: 6px; }
+  .board-top-left, .board-top-bar { gap: 5px; }
+  .board-top-bar .btn, .board-top-bar .btn-top { padding-left: 10px; padding-right: 10px; }
+  .difficulty-select { padding: 8px 22px 8px 8px; background-position: right 7px center; }
 }
 
 /* ── OVERLAY ── */

@@ -2,7 +2,7 @@
    SETTINGS STATE  (persisted to localStorage)
 ═══════════════════════════════════════════ */
 const DEFAULTS = {
-  size: 9,                // cells per side; a key of SudokuEngine.SIZES
+  size: 9,                // cells per side of the grid; a key of SudokuEngine.SIZES
   symbols: 'digits',      // what values are drawn as; a key of SudokuEngine.SYMBOLS
   cellPx: 0,              // preferred zoom on boards that need panning (0 = auto)
   inputMode: 'number',    // 'cell' | 'number'
@@ -36,7 +36,7 @@ function isLegalPlacement(row, col, num) {
 /* ═══════════════════════════════════════════
    GAME STATE
 ═══════════════════════════════════════════ */
-let N = 9, geo = E.geometry(9);   // size of the board in play
+let N = 9, geo = E.geometry(9);   // side of the grid in play; its values run 1…geo.n
 let puzzle, solution, playerBoard, pencilMarks;
 let selected = null;      // [r,c] for cell-first
 let selectedNum = null;   // number for number-first
@@ -143,7 +143,7 @@ function symbolName(v) {
   return set.name ? set.name(v) : set.text ? set.text(v) : String(v);
 }
 
-let cells = [];           // cell elements, row by row
+let cells = [];           // cell elements, row by row; holes where there's no cell (forEach skips them)
 let drawn = [];           // what each one currently shows, to skip untouched cells
 let builtFor = '';
 
@@ -159,14 +159,25 @@ function buildBoard() {
   board.innerHTML = '';
   cells = []; drawn = [];
   for (let r=0;r<N;r++) for (let c=0;c<N;c++) {
+    if (!geo.isCell[r * N + c]) continue;
     const cell = document.createElement('div');
     cell.dataset.row = r; cell.dataset.col = c;
     cell.className = 'cell';
     // skip the spacer tracks between boxes (see .board in sudoku.css)
     cell.style.gridArea = `${r+1+Math.floor(r/br)} / ${c+1+Math.floor(c/bc)}`;
-    cells.push(cell);
+    cells[r * N + c] = cell;
   }
-  board.append(...cells);
+  board.append(...cells.filter(Boolean));
+  // overlapping boards leave gaps in the grid, so each brings its own backdrop
+  const many = geo.boards.length > 1, n = geo.n;
+  board.classList.toggle('many', many);
+  const line = (at, per) => at + 1 + Math.floor(at / per);
+  if (many) for (const [r, c] of geo.boards) {
+    const back = document.createElement('div');
+    back.className = 'backdrop';
+    back.style.gridArea = `${line(r, br)} / ${line(c, bc)} / ${line(r+n-1, br)+1} / ${line(c+n-1, bc)+1}`;
+    board.append(back);
+  }
 }
 
 function renderBoard() {
@@ -197,20 +208,19 @@ function applyHighlights() {
   // (number-first), otherwise whatever is in the selected cell.
   const [sr,sc] = selected || [-1,-1];
   const focusNum = focusValue();
-  const selBox = selected ? geo.boxOf(sr, sc) : -1;
+  const peers = new Set(selected && cfg.highlight ? geo.peers[sr * N + sc] : []);
 
   cells.forEach((cell, i) => {
     const r = Math.floor(i/N), c = i%N;
     const cv = valueAt(r, c);
     const isSel = r===sr && c===sc;
-    const sameBox = geo.boxOf(r, c) === selBox;
     const pencilHl = cfg.highlightPencil && !cv && focusNum>0 && pencilMarks[r][c].has(focusNum);
     // candidate / excluded: empty cells the armed number can / cannot go in
     const armedEmpty = !cv && selectedNum!==null;
     const legal = armedEmpty && isLegalPlacement(r, c, selectedNum);
 
     cell.classList.toggle('selected', isSel);
-    cell.classList.toggle('peer', !!selected && cfg.highlight && !isSel && (r===sr || c===sc || sameBox));
+    cell.classList.toggle('peer', peers.has(i));
     cell.classList.toggle('same-number', cfg.sameNum && focusNum>0 && cv===focusNum);
     cell.classList.toggle('pencil-hl', pencilHl);
     cell.classList.toggle('candidate', cfg.showCandidates && legal);
@@ -224,12 +234,12 @@ function renderNumpad() {
   const numpad = $('#numpad');
   numpad.innerHTML = '';
   $('#keypad').dataset.size = N;
-  const counts = Array(N+1).fill(0);
+  const counts = Array(geo.n+1).fill(0);
   for (let r=0;r<N;r++) for (let c=0;c<N;c++) {
     const v = valueAt(r, c);
     if (v) counts[v]++;
   }
-  for (let n=1;n<=N;n++) {
+  for (let n=1;n<=geo.n;n++) {
     const btn = document.createElement('div');
     btn.className = 'num-btn';
     if (cfg.inputMode==='number' && selectedNum===n) btn.classList.add('num-selected');
@@ -239,7 +249,7 @@ function renderNumpad() {
     badge.className = 'count-badge';
     badge.textContent = counts[n] > 0 ? counts[n] : '';
     btn.appendChild(badge);
-    if (counts[n]>=N) btn.classList.add('completed-num');
+    if (counts[n]>=geo.each) btn.classList.add('completed-num');
     btn.addEventListener('pointerdown', () => handleNumTap(n));
     numpad.appendChild(btn);
   }
@@ -508,7 +518,9 @@ $$('.strike-opt').forEach(opt => {
    MAIN BUTTONS
 ═══════════════════════════════════════════ */
 $('#newGameBtn').addEventListener('click', newGame);
-$('#sizeSelect').innerHTML = Object.keys(E.SIZES).map(n => `<option value="${n}">${n}×${n}</option>`).join('');
+$('#sizeSelect').innerHTML = Object.entries(E.SIZES)
+  .sort(([, a], [, b]) => !!a.label - !!b.label)     // named layouts after the plain sizes
+  .map(([n, s]) => `<option value="${n}">${s.label || `${n}×${n}`}</option>`).join('');
 $('#sizeSelect').addEventListener('change', e => switchSize(+e.target.value));
 // an untouched board has nothing to lose, so apply the new difficulty at once
 $('#difficultySelect').addEventListener('change', () => { if (!hasProgress()) newGame(); });
@@ -561,10 +573,10 @@ function flushTyped(discard) {
 }
 function typeDigit(d) {
   clearTimeout(typedTimer);
-  typed = +(typed + d) > N ? d : typed + d;
+  typed = +(typed + d) > geo.n ? d : typed + d;
   const v = +typed;
-  if (!v || v > N) { typed = ''; return; }
-  if (v * 10 > N) flushTyped();
+  if (!v || v > geo.n) { typed = ''; return; }
+  if (v * 10 > geo.n) flushTyped();
   else typedTimer = setTimeout(flushTyped, 600);
 }
 
@@ -577,7 +589,7 @@ document.addEventListener('keydown', e => {
   if (e.key==='Backspace'||e.key==='Delete') { eraseCell(); return; }
   if (cfg.symbols === 'letters' && /^[a-z]$/i.test(e.key)) {
     const v = e.key.toUpperCase().charCodeAt(0) - 64;
-    if (v <= N) { handleNumTap(v); return; }
+    if (v <= geo.n) { handleNumTap(v); return; }
   }
   if (e.key==='p'||e.key==='P'||(e.key===' ' && !e.target.closest('button, a'))) {
     setPencilMode(!pencilMode);
@@ -586,12 +598,11 @@ document.addEventListener('keydown', e => {
   }
   // arrow navigation (cell-first only)
   if (cfg.inputMode==='cell' && selected) {
+    const [dr,dc] = { ArrowUp:[-1,0], ArrowDown:[1,0], ArrowLeft:[0,-1], ArrowRight:[0,1] }[e.key] || [0,0];
+    if (!dr && !dc) return;
     let [r,c]=selected;
-    if (e.key==='ArrowUp'&&r>0) r--;
-    else if (e.key==='ArrowDown'&&r<N-1) r++;
-    else if (e.key==='ArrowLeft'&&c>0) c--;
-    else if (e.key==='ArrowRight'&&c<N-1) c++;
-    else return;
+    do { r+=dr; c+=dc; } while (r>=0 && r<N && c>=0 && c<N && !geo.isCell[r*N+c]);   // hop over gaps
+    if (r<0 || r>=N || c<0 || c>=N) return;
     selected=[r,c]; applyHighlights(); scrollToCell(r, c); e.preventDefault();
   }
 });
@@ -805,6 +816,7 @@ function drawMinimap() {
   canvas.width  = N * k + (N / geo.bc - 1) * sep;
   canvas.height = N * k + (N / geo.br - 1) * sep;
   for (let r=0;r<N;r++) for (let c=0;c<N;c++) {
+    if (!geo.isCell[r * N + c]) continue;
     const v = valueAt(r, c);
     ctx.fillStyle = !v ? empty : cfg.checkMistakes && v !== solution[r][c] ? wrong
       : v === focusNum ? match : filled;

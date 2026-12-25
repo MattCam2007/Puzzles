@@ -342,6 +342,44 @@ async function main() {
           (v.over > 0) === (n > 12) && v.page <= 0 && v.pageX <= 0, JSON.stringify(v));
       }
 
+      // Samurai: five overlapping 9×9s
+      await page.selectOption('#sizeSelect', '21');
+      await settled(21);
+      const sam = await page.evaluate(() => {
+        cfg.inputMode = 'cell';
+        const at = (r, c) => $(`.cell[data-row="${r}"][data-col="${c}"]`);
+        const peersAt = (r, c) => { at(r, c).click(); return $$('.cell.peer').length; };
+        const de = document.documentElement;
+        return { cells: $$('#board .cell').length, pads: $$('.num-btn').length, pan: panning(), cell: cellPx,
+          shared: peersAt(7, 7), corner: peersAt(0, 0), gap: !at(0, 10),
+          page: de.scrollHeight - innerHeight, pageX: de.scrollWidth - innerWidth };
+      });
+      report(`${name}: samurai draws five joined boards`,
+        sam.cells === 369 && sam.pads === 9 && sam.pan && sam.cell >= 26 && sam.shared === 32 &&
+        sam.corner === 20 && sam.gap && sam.page <= 0 && sam.pageX <= 0, JSON.stringify(sam));
+      await page.setViewportSize({ width: 360, height: 640 });
+      const bar = await page.evaluate(() => $('.board-top-bar').offsetHeight);
+      report(`${name}: controls stay on one row at 360px`, bar < 50, `height ${bar}`);
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.evaluate(() => { selected = [0, 8]; applyHighlights(); });
+      await page.keyboard.press('ArrowRight');
+      const hop = await page.evaluate(() => selected.join());
+      report(`${name}: arrows hop the gap between samurai boards`, hop === '0,12', hop);
+      const won = await page.evaluate(() => {
+        const last = puzzle.flat().findIndex((v, i) => !v && geo.isCell[i]);
+        const r = Math.floor(last / N), c = last % N;
+        playerBoard = solution.map(row => [...row]); playerBoard[r][c] = 0;
+        renderNumpad();
+        const before = { over: gameOver, done: $$('.completed-num').length };
+        placeNumber(r, c, solution[r][c]);
+        return { ...before, after: gameOver, all: $$('.completed-num').length };
+      });
+      report(`${name}: samurai wins only when every cell is right`,
+        !won.over && won.done === 8 && won.after && won.all === 9, JSON.stringify(won));
+      await page.evaluate(() => $('#overlay').classList.remove('show'));
+      await page.selectOption('#sizeSelect', '25');
+      await settled(25);
+
       // now on 25×25
       await page.click('#zoomBtn');
       await page.waitForFunction(() => cellPx === fitCell);
