@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Mahjong</title>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/mahjong.css">
+<link rel="stylesheet" href="css/theme-builder.css">
+</head>
+<body>
+
+<div class="header">
+  <div class="title">Mahjong</div>
+  <div class="header-right">
+    <div class="score-box">
+      <div class="label">Tiles</div>
+      <div class="value" id="tilesLeft">0</div>
+    </div>
+    <div class="score-box">
+      <div class="label">Moves</div>
+      <div class="value" id="pairsOpen" title="Matching pairs you could take right now">0</div>
+    </div>
+    <div class="score-box" id="timeBox">
+      <div class="label">Time</div>
+      <div class="value" id="timer">0:00</div>
+    </div>
+    <div class="score-box" id="bestBox">
+      <div class="label">Best</div>
+      <div class="value" id="bestTime">—</div>
+    </div>
+    <div class="puzzle-switcher-wrap">
+      <button class="icon-btn puzzle-switcher-btn" id="puzzleSwitcherBtn" title="Switch puzzle">☰</button>
+      <div class="puzzle-dropdown" id="puzzleDropdown">
+        <a href="2048.html" class="puzzle-option">🔢 2048</a>
+        <a href="sudoku.html" class="puzzle-option">✏️ Sudoku</a>
+        <a href="kakuro.html" class="puzzle-option">➕ Kakuro</a>
+        <a href="minesweeper.html" class="puzzle-option">💣 Minesweeper</a>
+        <a href="logic.html" class="puzzle-option">🕵️ Logic Grid</a>
+        <a href="abacus.html" class="puzzle-option">🧮 Abacus</a>
+        <a href="mahjong.html" class="puzzle-option">🀄 Mahjong</a>
+      </div>
+    </div>
+    <div class="icon-btn" id="settingsBtn" title="Settings">⚙️</div>
+  </div>
+</div>
+
+<div class="board-top-bar">
+  <button class="btn accent" id="newGameBtn">New</button>
+  <button class="btn pile-btn" id="pileBtn" aria-haspopup="dialog"><span id="pileName">Pyramid</span> ▾</button>
+  <select class="difficulty-select" id="difficultySelect" aria-label="Difficulty">
+    <option value="easy">Easy</option>
+    <option value="medium">Medium</option>
+    <option value="hard">Hard</option>
+    <option value="expert">Expert</option>
+  </select>
+</div>
+
+<div class="table" id="table">
+  <div class="board-area" id="boardArea">
+    <div class="board" id="board" role="group" aria-label="Mahjong pile"></div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<div class="tray" id="tray" aria-label="Tray" hidden></div>
+
+<!-- TOOLS (swapped for the banner when the player is stuck) -->
+<div class="tools" id="tools">
+  <button class="btn-top" id="undoBtn">↩ Undo</button>
+  <button class="btn-top" id="hintBtn">💡 Hint<span class="count" id="hintCount"></span></button>
+  <button class="btn-top" id="shuffleBtn">🔀 Shuffle<span class="count" id="shuffleCount"></span></button>
+  <button class="btn-top" id="zoomBtn">🔍 Zoom</button>
+</div>
+<div class="banner" id="banner">
+  <div class="banner-left">
+    <div class="banner-title" id="bannerTitle"></div>
+    <div class="banner-sub" id="bannerSub"></div>
+  </div>
+  <div class="banner-btns">
+    <button class="btn" id="bannerUndoBtn">Undo</button>
+    <button class="btn accent" id="bannerShuffleBtn">Shuffle</button>
+    <button class="btn accent" id="bannerNewBtn">New</button>
+  </div>
+</div>
+
+<!-- PILE GALLERY -->
+<div class="settings-backdrop" id="galleryBackdrop"></div>
+<div class="settings-panel gallery" id="gallery" role="dialog" aria-label="Choose a pile">
+  <div class="settings-handle"></div>
+  <div class="settings-title">Choose a game</div>
+  <div class="settings-section">
+    <div class="settings-section-label">Mode</div>
+    <div class="strike-picker" data-pick="mode"></div>
+    <div class="setting-desc mode-desc"></div>
+  </div>
+  <div id="galleryPiles"></div>
+</div>
+
+<!-- SETTINGS PANEL -->
+<div class="settings-backdrop" id="settingsBackdrop"></div>
+<div class="settings-panel" id="settingsPanel">
+  <div class="settings-handle"></div>
+  <div class="settings-title">Settings</div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Tile set</div>
+    <div class="set-grid" id="setPicker"></div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Corner labels</div>
+        <div class="setting-desc">Small numbers and letters on the Traditional tiles, so you need not read Chinese.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togLabels">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Tile material</div>
+    <div class="look-grid" id="materialPicker"></div>
+  </div>
+  <div class="settings-section">
+    <div class="settings-section-label">Tile backs</div>
+    <div class="look-grid" id="backPicker"></div>
+  </div>
+  <div class="settings-section">
+    <div class="settings-section-label">Table</div>
+    <div class="look-grid" id="tablePicker"></div>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Game</div>
+    <div class="setting-name">Mode</div>
+    <div class="strike-picker" data-pick="mode"></div>
+    <div class="setting-desc mode-desc"></div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Always winnable</div>
+        <div class="setting-desc">Every new deal and shuffle has a solution. Off: new deals are pure luck.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togWinnable">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Relaxed rule</div>
+        <div class="setting-desc">A tile is free as soon as nothing is on top of it, even with both sides blocked.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togRelaxed">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Face-down pile</div>
+        <div class="setting-desc">Blocked tiles stay face down until they are free. Much harder.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togHidden">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row pick">
+      <div class="setting-name">Hints per game</div>
+      <div class="strike-picker" data-pick="hints"></div>
+    </div>
+    <div class="setting-row pick">
+      <div class="setting-name">Shuffles per game</div>
+      <div class="strike-picker" data-pick="shuffles"></div>
+    </div>
+    <div class="setting-desc">A hint costs 10 seconds and a shuffle 30. Both are free and unlimited in Zen.</div>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Help</div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Dim blocked tiles</div>
+        <div class="setting-desc">Darken the tiles you cannot take yet.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togDim">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Show matches</div>
+        <div class="setting-desc">After you pick a tile, light up the free tiles that match it.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togMatches">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Replay this deal</div>
+        <div class="setting-desc">Put every tile back exactly as it was dealt.</div>
+      </div>
+      <button class="btn" id="replayBtn">Replay</button>
+    </div>
+    <div class="setting-desc rules">
+      Take tiles off in matching pairs. A tile is free when nothing lies on it and its left or right side is open.
+      In the Traditional set any two flowers match, and any two seasons match.
+      Keyboard: arrows move, Space picks, H hint, U undo, S shuffle.
+    </div>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Page theme</div>
+    <div class="pick-row" data-theme-pick="galaxy">
+      <span class="pick-icon">🌌</span>Galaxy<span class="pick-check">✓</span>
+    </div>
+    <div class="pick-row" data-theme-pick="midnight">
+      <span class="pick-icon">🌊</span>Midnight<span class="pick-check">✓</span>
+    </div>
+    <div class="pick-row" data-theme-pick="sakura">
+      <span class="pick-icon">🌸</span>Sakura<span class="pick-check">✓</span>
+    </div>
+    <div class="pick-row" data-theme-pick="terminal">
+      <span class="pick-icon">💻</span>Terminal<span class="pick-check">✓</span>
+    </div>
+    <div id="customThemesList"></div>
+    <a href="theme-builder.html" class="pick-row-link">
+      <span class="pick-icon">🎨</span>Build a theme<span class="pick-arrow">›</span>
+    </a>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Board opacity</div>
+      </div>
+      <input type="range" id="boardAlphaSlider" min="0" max="100" value="100" class="settings-slider">
+    </div>
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-name">Outdoor mode</div>
+        <div class="setting-desc">Boost contrast for bright sunlight — crisper cell borders and stronger highlighting.</div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="togOutdoor">
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="settings-section">
+    <div class="settings-section-label">Background Image</div>
+    <div class="pick-row" id="bgUploadRow">
+      <span class="pick-icon">📁</span>Upload from device<span class="pick-check">✓</span>
+      <input type="file" accept="image/*" id="bgImageFile" style="display:none">
+    </div>
+    <div class="bg-url-row">
+      <input type="text" id="bgImageUrl" class="settings-text-input" placeholder="Paste image URL…">
+    </div>
+    <div class="pick-row" id="clearBgBtn">
+      <span class="pick-icon">✕</span>No background<span class="pick-check">✓</span>
+    </div>
+  </div>
+
+</div>
+
+<!-- END OVERLAY -->
+<div class="overlay" id="overlay">
+  <div class="overlay-card">
+    <h2 id="overlayTitle"></h2>
+    <p id="overlayMsg"></p>
+    <button class="btn-primary" id="overlayBtn">Play Again</button>
+    <button class="btn overlay-alt" id="overlayPileBtn">Choose another pile</button>
+  </div>
+</div>
+
+<script src="js/common.js"></script>
+<script src="js/theme.js"></script>
+<script src="js/mahjong-engine.js"></script>
+<script src="js/mahjong-tiles.js"></script>
+<script src="js/mahjong.js"></script>
+</body>
+</html>

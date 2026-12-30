@@ -182,7 +182,7 @@ async function main() {
     await runPageSuite(browser, baseUrl, 'index', async (page) => {
       await page.goto(`${baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
       const cardCount = await page.evaluate(() => document.querySelectorAll('.game-card').length);
-      report('index: 6 game-cards present', cardCount === 6, `got ${cardCount}`);
+      report('index: 7 game-cards present', cardCount === 7, `got ${cardCount}`);
       const tbLink = await page.evaluate(() => !!document.querySelector('a[href="theme-builder.html"]'));
       report('index: theme-builder link present', tbLink);
     });
@@ -1181,6 +1181,139 @@ async function main() {
       }
       const won = await page.evaluate(() => solved && document.querySelector('#overlay').classList.contains('show'));
       report(`${name}: solvable from the focus layout`, won);
+    });
+
+    await runPageSuite(browser, baseUrl, 'mahjong', async (page) => {
+      const name = 'mahjong';
+      await page.goto(`${baseUrl}/mahjong.html`, { waitUntil: 'domcontentloaded' });
+      const tiles = await page.evaluate(() => document.querySelectorAll('#board .tile').length);
+      report(`${name}: board renders`, tiles === 100, `tiles=${tiles}`);
+      await checkOverlaySanity(page, name, '#overlay');
+      await checkSettingsAndTheme(page, name);
+
+      const serialize = () => ({ left: document.getElementById('tilesLeft').textContent,
+        gone: [...document.querySelectorAll('#board .tile')].map(t => t.classList.contains('gone')),
+        faces: document.getElementById('board').textContent });
+      // real clicks on a real pair, wherever the pile shows it
+      const clickPair = async (p) => {
+        const pair = await p.evaluate(() => pairsNow()[0]);
+        for (const i of pair) await p.locator(`#board .tile[data-i="${i}"]`).click();
+      };
+      await checkStateSurvivesReload(page, name, { historyKey: 'mahjong-history', interact: clickPair, serialize });
+      report(`${name}: a matched pair leaves the board`, await page.evaluate(() => remaining()) === 98);
+      await checkKeyboardGuardOnSettings(page, name, { serialize, keys: 'hsu' });
+
+      const blocked = await page.evaluate(() => S.gone.findIndex((g, i) => !g && !free(i)));
+      await page.evaluate((i) => tileEl(i).click(), blocked);
+      report(`${name}: a blocked tile cannot be picked`, await page.evaluate(() => selected === null && remaining() === 98));
+      await page.click('#undoBtn');
+      report(`${name}: undo works after a reload`, await page.evaluate(() => remaining()) === 100);
+
+      await page.click('#hintBtn');
+      const hinted = await page.evaluate(() => {
+        const t = [...document.querySelectorAll('.tile.hint')].map(e => +e.dataset.i);
+        return t.length === 2 && kind(t[0]) === kind(t[1]) && t.every(free) && S.secs >= 10;
+      });
+      report(`${name}: hint lights a free pair`, hinted);
+      await page.click('#shuffleBtn');
+      const shuffled = await page.evaluate(() => ({ n: document.getElementById('shuffleCount').textContent, left: remaining() }));
+      report(`${name}: shuffle is counted`, shuffled.n === '2' && shuffled.left === 100, JSON.stringify(shuffled));
+
+      // the sheets must sit above the tiles
+      await page.click('#pileBtn');
+      await page.waitForTimeout(400);
+      const cards = await page.evaluate(() => document.querySelectorAll('.pile-card').length === Object.keys(E.LAYOUTS).length);
+      report(`${name}: gallery lists every pile`, cards);
+      await page.locator('.pile-card[data-layout="gem"]').click();
+      report(`${name}: picking a pile deals it`, await page.evaluate(() => S.layout === 'gem' && S.slots.length === 28
+        && !document.getElementById('gallery').classList.contains('show')));
+
+      // every tile set and look can be chosen, and sticks
+      await page.click('#settingsBtn');
+      const looks = await page.evaluate(() => {
+        const bad = [];
+        for (const key of ['tileSet', 'material', 'back', 'table']) {
+          const n = document.querySelectorAll(`[data-look="${key}"]`).length;
+          for (let k = 0; k < n; k++) {
+            const b = document.querySelectorAll(`[data-look="${key}"]`)[k], v = b.dataset.val;
+            b.click();
+            if (cfg[key] !== v || !document.querySelector(`[data-look="${key}"].active[data-val="${v}"]`)) bad.push(v);
+          }
+        }
+        return bad;
+      });
+      report(`${name}: every look applies`, looks.length === 0, looks.join());
+      await page.evaluate(() => closeSettings());
+
+      // play each mode to a win
+      for (const mode of ['classic', 'zen', 'clock', 'tray']) {
+        const r = await page.evaluate((mode) => {
+          cfg.mode = mode; cfg.difficulty = 'easy'; cfg.shuffles = -1; startGame();
+          for (let n = 0; n < 400 && !S.over; n++) {
+            if (stuckReason()) shuffleTiles();
+            else if (mode === 'tray') tapTile(E.trayHint(G, S.codes, S.gone, S.tray, false)[0]);
+            else for (const i of E.findHint(G, S.codes, S.gone, false).pair) tapTile(i);
+          }
+          return { over: S.over, left: remaining(), best: !!loadJSON('mahjong-best', {})[`gem|${mode}|easy`] || S.secs };
+        }, mode);
+        report(`${name}: ${mode} can be won`, r.over === 'won' && r.left === 0, JSON.stringify(r));
+        await page.waitForTimeout(500);
+      }
+      report(`${name}: win overlay shows`, await page.evaluate(() => document.getElementById('overlay').classList.contains('show')));
+
+      const stuck = await page.evaluate(() => {
+        cfg.mode = 'tray'; startGame();
+        const seen = new Set();
+        while (S.tray.length < E.TRAY_SIZE) {
+          const i = E.freeTiles(G, S.gone, false).find(t => !seen.has(kind(t)));
+          seen.add(kind(i)); tapTile(i);
+        }
+        const full = document.getElementById('banner').classList.contains('show');
+        shuffleTiles();
+        return { full, left: remaining(), tray: S.tray.length, on: S.gone.every(g => !g) };
+      });
+      report(`${name}: full tray offers a way out`, stuck.full && stuck.left === 28 && stuck.tray === 0 && stuck.on, JSON.stringify(stuck));
+
+      // ends the game — keep last
+      await page.evaluate(() => { cfg.mode = 'clock'; saveCfg(); startGame(); S.started = true; S.secs = 9999; checkClock(); });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(100);
+      const over = await page.evaluate(() => [document.getElementById('overlay').classList.contains('show'), document.getElementById('overlayTitle').textContent]);
+      report(`${name}: game-over state survives reload`, over[0] && over[1].includes('Time'), over.join());
+    });
+
+    await runPageSuite(browser, baseUrl, 'mahjong-layout', async (page) => {
+      const name = 'mahjong-layout';
+      await page.goto(`${baseUrl}/mahjong.html`, { waitUntil: 'domcontentloaded' });
+      for (const [w, h] of [[320, 568], [390, 700], [844, 390], [768, 1024], [1280, 800]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(80);
+        const bad = await page.evaluate(() => {
+          const out = [], d = document.documentElement;
+          for (const mode of ['classic', 'tray']) for (const id of Object.keys(E.LAYOUTS)) {
+            cfg.layout = id; cfg.mode = mode; startGame(); fitBoard();
+            const a = document.getElementById('table').getBoundingClientRect(), b = document.getElementById('board').getBoundingClientRect();
+            if (b.left < a.left || b.right > a.right + 1 || b.top < a.top || b.bottom > a.bottom + 1) out.push(id + ' overflows');
+            const tw = tileEl(0).offsetWidth;
+            if (tw < E.TILE.w * 4 || (tw < ZOOM_BELOW - 1 && document.getElementById('zoomBtn').hidden)) out.push(id + ' tiny');
+          }
+          if (d.scrollWidth > innerWidth || d.scrollHeight > innerHeight) out.push('page scrolls');
+          for (const e of document.querySelectorAll('.header *, .board-top-bar *, .tools *')) {
+            const r = e.getBoundingClientRect();
+            if (!e.closest('.puzzle-dropdown') && r.width && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1)) out.push(e.id + ' off screen');
+          }
+          return out;
+        });
+        report(`${name}: every pile fits ${w}x${h}`, bad.length === 0, bad.join(', '));
+      }
+      await page.setViewportSize({ width: 390, height: 700 });
+      const zoom = await page.evaluate(() => {
+        cfg.layout = 'turtle'; cfg.mode = 'classic'; startGame(); fitBoard();
+        document.getElementById('zoomBtn').click();
+        const a = document.getElementById('boardArea');
+        return tileEl(0).offsetWidth >= ZOOM_BELOW - 1 && a.scrollWidth > a.clientWidth;
+      });
+      report(`${name}: zoom makes a big pile tappable`, zoom);
     });
   } finally {
     await browser.close();
