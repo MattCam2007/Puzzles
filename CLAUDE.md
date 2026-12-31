@@ -1,6 +1,6 @@
 # Puzzles — Developer Reference
 
-Static HTML/CSS/JS puzzle suite (2048, Sudoku, Kakuro, Minesweeper, Abacus) served via GitHub Pages.
+Static HTML/CSS/JS puzzle suite (2048, Sudoku, Kakuro, Minesweeper, Abacus, Mahjong) served via GitHub Pages.
 No build step, no bundler, no framework.
 
 ## Project layout
@@ -8,7 +8,7 @@ No build step, no bundler, no framework.
 ```
 Puzzles/
 ├── index.html                ← home / game picker
-├── <game>.html               ← one per game (2048, sudoku, kakuro, minesweeper, abacus)
+├── <game>.html               ← one per game (2048, sudoku, kakuro, minesweeper, abacus, mahjong)
 ├── theme-builder.html        ← custom theme editor
 ├── css/
 │   ├── theme.css             ← ALL design tokens + shared chrome (settings panel, switcher)
@@ -22,6 +22,8 @@ Puzzles/
 │   ├── logic-engine.js       ← Logic Grid generation/solving (pure, DOM-free, Node-testable)
 │   ├── logic-packs.js        ← Logic Grid story packs (data; templated prose contract)
 │   ├── abacus-engine.js      ← Abacus board state/physics/questions (pure, DOM-free, Node-testable)
+│   ├── mahjong-engine.js     ← Mahjong piles, solvable dealing, hints (pure, DOM-free, Node-testable)
+│   ├── mahjong-tiles.js      ← Mahjong tile artwork (SVG strings) + look catalogues (pure)
 │   └── <game>.js             ← complete game logic / UI layer
 ├── data/                     ← word lists and other data files (add here)
 ├── tests/                    ← Node test suites (no deps; excluded from GitHub Pages)
@@ -30,7 +32,8 @@ Puzzles/
 
 Every game HTML loads scripts in this order: `common.js` → `theme.js` → `<game>.js`
 (Logic Grid inserts `logic-packs.js` → `logic-engine.js` before `logic.js`; Abacus
-inserts `abacus-engine.js` before `abacus.js`).
+inserts `abacus-engine.js` before `abacus.js`; Mahjong inserts `mahjong-engine.js` →
+`mahjong-tiles.js` before `mahjong.js`).
 
 ## Local development
 
@@ -46,6 +49,7 @@ Tests (plain Node, no dependencies):
 ```bash
 node tests/logic-engine.test.js   # Logic Grid engine: validity, no-guessing, packs
 node tests/abacus-engine.test.js  # Abacus engine: working steps, move coach, layout, lessons
+node tests/mahjong-engine.test.js # Mahjong engine: piles, solvable deals, shuffles, hints
 node tests/smoke.test.js          # headless-browser smoke suite: boots every game, checks settings/theme/reload
 ```
 
@@ -471,6 +475,21 @@ so defaults stay authentic while every explicit choice still applies everywhere.
 - **Coaching is computed, not scripted.** `E.nextMove()` derives the next single-digit move from
   the actual beads, so lessons (`E.lessonsFor()`) are just lists of `[op, ...numbers]`.
 - Extra keys: `abacus-lessons` (finished lesson ids per style).
+
+---
+
+### Mahjong: piles, deals and looks
+
+- **Adding a pile** is one entry in `E.LAYOUTS` (`js/mahjong-engine.js`): layers of centred rows, as
+  counts or `'X.X'` patterns. The gallery, thumbnails and tests pick it up. The engine test insists on
+  an even total, no overlaps and every tile fully supported.
+- **Adding a tile set** is one entry in `T.SETS` (`js/mahjong-tiles.js`) that draws 36 distinct kinds.
+  Use only the ink variables (`--ink`, `--red`, …) so it works on every material. Set, material, back
+  and table are independent axes: never write a rule that combines two.
+- **Deals are winnable by construction:** `removalOrder()` clears the bare pile first and faces are
+  dealt along that order. Difficulty picks the most or least forgiving of several deals (`hardness()`).
+- `S.gone[i]` is true for cleared tiles *and* tiles in the tray; `S.tray` tells them apart.
+- A shuffle may move tiles to other slots (`S.slots` changes); `S.base` keeps the original deal.
 
 ---
 
